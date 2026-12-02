@@ -1,0 +1,12 @@
+schema_version: 1
+project:
+  root: ../examples/thesis
+  main_tex: main.tex
+  image_directories: [images]
+data:
+  root: ../examples/data
+output:
+  directory: ../generated
+config:
+  style: style.yaml
+  figures: figures.yaml

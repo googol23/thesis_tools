@@ -1,0 +1,50 @@
+schema_version: 1
+figures:
+  example_histogram:
+    type: histogram_1d
+    original_image: images/histogram.pdf
+    output: histogram.pdf
+    axes:
+      xlabel: Energy [GeV]
+      ylabel: Events
+    parameters:
+      bins: [0, 1, 2, 3, 4, 5]
+    datasets:
+      - id: simulation
+        label: Simulation
+        source:
+          format: csv
+          file: samples.csv
+          columns:
+            x: energy
+        style:
+          color: "#0072B2"
+      - id: observation
+        label: Observation
+        source:
+          format: csv
+          file: samples.csv
+          columns:
+            x: observed
+        style:
+          color: "#D55E00"
+          linestyle: dashed
+  example_scatter:
+    type: scatter
+    original_image: images/scatter.pdf
+    output: scatter.png
+    axes:
+      xlabel: Energy [GeV]
+      ylabel: Observed energy [GeV]
+    datasets:
+      - id: comparison
+        label: Synthetic example
+        source:
+          format: csv
+          file: samples.csv
+          columns:
+            x: energy
+            y: observed
+        style:
+          marker: o
+          color: "#0072B2"

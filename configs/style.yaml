@@ -1,0 +1,23 @@
+rcParams:
+  font.family: serif
+  font.size: 12
+  axes.labelsize: 12
+  axes.grid: true
+  lines.linewidth: 1.5
+  lines.markersize: 4
+  legend.frameon: false
+  xtick.direction: in
+  ytick.direction: in
+figure:
+  figsize: [6.4, 4.0]
+  dpi: 150
+plot_types:
+  histogram_1d:
+    histtype: step
+  histogram_2d:
+    cmap: viridis
+  heatmap:
+    cmap: viridis
+export:
+  bbox_inches: tight
+  dpi: 450
