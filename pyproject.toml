@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "thesis-tools"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["numpy", "matplotlib", "PyYAML", "h5py", "Pillow"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+root = ["uproot"]
+
+[project.scripts]
+thesis-tools = "thesis_tools.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
