@@ -81,3 +81,16 @@ def write_discovery(path, definitions):
                else yaml.safe_dump(definitions, sort_keys=False))
     with path.open("x", encoding="utf-8") as stream:
         stream.write(content)
+
+def select_images(inventory, paths):
+    """Select exact discovered paths, preserving inventory order."""
+    if not paths:
+        return inventory
+    requested = set(paths)
+    available = {entry["image"] for entry in inventory["images"]}
+    missing = requested - available
+    if missing:
+        raise ValueError("Images not found in inventory: " + ", ".join(sorted(missing)))
+    return {**inventory, "images": [
+        entry for entry in inventory["images"] if entry["image"] in requested
+    ]}

@@ -8,7 +8,7 @@ from pathlib import Path
 from .config import load_project
 from .inventory import scan
 from .plotting import render
-from .registry import reconcile, discover, write_discovery, classify
+from .registry import reconcile, discover, write_discovery, classify, select_images
 
 def main():
     parser = argparse.ArgumentParser(prog="thesis-tools")
@@ -22,6 +22,7 @@ def main():
     sub.add_parser("check-refs")
     init = sub.add_parser("init-config")
     init.add_argument("--output", required=True)
+    init.add_argument("--image", action="append", default=[], help="Select an exact thesis-relative image path; repeat for multiple images")
     for command in ("render", "validate"):
         p = sub.add_parser(command)
         p.add_argument("--id")
@@ -37,7 +38,11 @@ def main():
     if args.command in ("scan", "list", "report", "init-config"):
         inventory = scan(project["root"], project["project"].get("image_directories", ["images"]), project["project"].get("main_tex"))
         if args.command == "init-config":
-            write_discovery(args.output, discover(inventory, project["figures"]))
+            try:
+                selected = select_images(inventory, args.image)
+                write_discovery(args.output, discover(selected, project["figures"]))
+            except (ValueError, OSError) as exc:
+                parser.error(str(exc))
             print(args.output)
             return 0
         inventory = reconcile(inventory, project)
