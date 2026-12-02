@@ -4,6 +4,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from .config import merge, safe_output
 from .data import load_dataset
+from .validation import validate_dataset
+from .provenance import manifest, write_manifest
 
 TYPES = {"histogram_1d", "histogram_2d", "scatter", "line", "errorbar", "heatmap"}
 
@@ -13,12 +15,13 @@ def render(figure, project, *, overwrite=False, dry_run=False):
         raise ValueError(f"Unsupported plot type: {kind}")
     style = merge(project["style"], figure.get("style", {}))
     output = safe_output(project["output"], figure["output"])
-    if output.exists() and not overwrite:
+    metadata = output.with_name(output.name + ".json")
+    if (output.exists() or metadata.exists()) and not overwrite:
         raise FileExistsError(output)
     datasets = figure["datasets"]
     if not datasets:
         raise ValueError("At least one dataset is required")
-    loaded = [(ds, load_dataset(ds["source"], project["data"])) for ds in datasets]
+    loaded = [(ds, validate_dataset(kind, load_dataset(ds["source"], project["data"]))) for ds in datasets]
     with plt.rc_context(style.get("rcParams", {})):
         fig, ax = plt.subplots(**style.get("figure", {}))
         try:
@@ -29,6 +32,9 @@ def render(figure, project, *, overwrite=False, dry_run=False):
                     options["label"] = ds["label"]
                 if kind == "histogram_1d":
                     if "edges" in data:
+                        options.pop("histtype", None)
+                        if any(k in options for k in ("bins", "range", "density")):
+                            raise ValueError("Pre-binned histogram cannot be rebinned or normalized implicitly")
                         ax.stairs(data["values"], data["edges"], **options)
                     else:
                         ax.hist(data["x"], weights=data.get("weights"), **options)
@@ -52,6 +58,7 @@ def render(figure, project, *, overwrite=False, dry_run=False):
             if not dry_run:
                 output.parent.mkdir(parents=True, exist_ok=True)
                 fig.savefig(output, **style.get("export", {}))
+                write_manifest(metadata, manifest(figure, project, output))
         finally:
             plt.close(fig)
     return output

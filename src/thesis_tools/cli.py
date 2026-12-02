@@ -1,6 +1,9 @@
 """Command-line entry point."""
 import argparse
 import json
+import sys
+from .reports import write_inventory_csv
+from .references import check_references
 from pathlib import Path
 from .config import load_project
 from .inventory import scan
@@ -15,6 +18,8 @@ def main():
     for command in ("scan", "list", "report"):
         p = sub.add_parser(command)
         p.add_argument("--status")
+        p.add_argument("--format", choices=("json", "csv"), default="json")
+    sub.add_parser("check-refs")
     init = sub.add_parser("init-config")
     init.add_argument("--output", required=True)
     for command in ("render", "validate"):
@@ -25,6 +30,10 @@ def main():
         p.add_argument("--overwrite", action="store_true")
     args = parser.parse_args()
     project = load_project(args.config, trust_python=args.trust_python_style)
+    if args.command == "check-refs":
+        result = check_references(project["root"])
+        print(json.dumps(result, indent=2))
+        return int(bool(result["undefined_references"] or result["duplicate_labels"]))
     if args.command in ("scan", "list", "report", "init-config"):
         inventory = scan(project["root"], project["project"].get("image_directories", ["images"]), project["project"].get("main_tex"))
         if args.command == "init-config":
@@ -34,7 +43,10 @@ def main():
         inventory = reconcile(inventory, project)
         if args.status:
             inventory["images"] = [e for e in inventory["images"] if args.status in (e["status"], e["usage"])]
-        print(json.dumps(inventory, indent=2))
+        if args.format == "csv":
+            write_inventory_csv(inventory, sys.stdout)
+        else:
+            print(json.dumps(inventory, indent=2))
         return 0
     figures = project["figures"]
     if args.id:
