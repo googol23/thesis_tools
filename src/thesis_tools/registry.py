@@ -1,0 +1,83 @@
+"""Inventory reconciliation and non-destructive configuration discovery."""
+from hashlib import sha256
+from pathlib import Path
+import re
+import yaml
+import json
+from .config import safe_output
+
+def classify(figure, project):
+    if figure is None:
+        return "unconfigured"
+    if figure.get("type") == "static":
+        return "static"
+    if figure.get("type") == "unclassified":
+        return "unconfigured"
+    if figure.get("type") not in {"histogram_1d", "histogram_2d", "scatter", "line", "errorbar", "heatmap"}:
+        return "invalid-config"
+    datasets = figure.get("datasets", [])
+    if not isinstance(datasets, list):
+        return "invalid-config"
+    if not datasets:
+        return "extraction-required"
+    for ds in datasets:
+        if not isinstance(ds, dict) or not isinstance(ds.get("source"), dict):
+            return "invalid-config"
+        name = ds["source"].get("file")
+        if not name or not isinstance(name, str):
+            return "invalid-config"
+        if not (project["data"] / name).is_file():
+            return "missing-data"
+    try:
+        safe_output(project["output"], figure["output"])
+    except (KeyError, TypeError, ValueError):
+        return "invalid-config"
+    return "configured"
+
+def reconcile(inventory, project):
+    configured = {}
+    for key, figure in project["figures"].items():
+        image = figure.get("original_image")
+        if image:
+            if image in configured:
+                raise ValueError(f"Duplicate original_image: {image}")
+            configured[image] = key
+    for entry in inventory["images"]:
+        key = configured.get(entry["image"])
+        entry["figure_id"] = key
+        entry["status"] = classify(project["figures"].get(key), project)
+        entry["recovery_candidate"] = entry["usage"] == "used" and entry["status"] in {
+            "unconfigured", "missing-data", "extraction-required"
+        }
+    inventory["configured_without_image"] = [
+        {"figure_id": key, "image": image, "status": classify(project["figures"][key], project)}
+        for image, key in sorted(configured.items())
+        if not any(e["image"] == image for e in inventory["images"])
+    ]
+    return inventory
+
+def discover(inventory, figures):
+    result = dict(figures)
+    known = {f.get("original_image") for f in figures.values()}
+    for entry in inventory["images"]:
+        image = entry["image"]
+        if image in known:
+            continue
+        stem = re.sub(r"[^a-zA-Z0-9]+", "_", str(Path(image).with_suffix(""))).strip("_")
+        key = stem or "figure"
+        if key in result:
+            key += "_" + sha256(image.encode()).hexdigest()[:10]
+        while key in result:
+            key += "_"
+        result[key] = {"type": "unclassified", "original_image": image,
+                       "output": str(Path(image).with_suffix(".pdf")),
+                       "axes": {"xlabel": "", "ylabel": ""}, "datasets": []}
+        known.add(image)
+    return {"schema_version": 1, "figures": result}
+
+def write_discovery(path, definitions):
+    path = Path(path)
+    content = (json.dumps(definitions, indent=2) + "\n" if path.suffix == ".json"
+               else yaml.safe_dump(definitions, sort_keys=False))
+    with path.open("x", encoding="utf-8") as stream:
+        stream.write(content)

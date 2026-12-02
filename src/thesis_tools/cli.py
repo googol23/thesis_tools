@@ -5,6 +5,7 @@ from pathlib import Path
 from .config import load_project
 from .inventory import scan
 from .plotting import render
+from .registry import reconcile, discover, write_discovery, classify
 
 def main():
     parser = argparse.ArgumentParser(prog="thesis-tools")
@@ -14,6 +15,8 @@ def main():
     for command in ("scan", "list", "report"):
         p = sub.add_parser(command)
         p.add_argument("--status")
+    init = sub.add_parser("init-config")
+    init.add_argument("--output", required=True)
     for command in ("render", "validate"):
         p = sub.add_parser(command)
         p.add_argument("--id")
@@ -22,19 +25,13 @@ def main():
         p.add_argument("--overwrite", action="store_true")
     args = parser.parse_args()
     project = load_project(args.config, trust_python=args.trust_python_style)
-    if args.command in ("scan", "list", "report"):
+    if args.command in ("scan", "list", "report", "init-config"):
         inventory = scan(project["root"], project["project"].get("image_directories", ["images"]), project["project"].get("main_tex"))
-        configured = {f.get("original_image"): f for f in project["figures"].values()}
-        for entry in inventory["images"]:
-            figure = configured.get(entry["image"])
-            if figure is None:
-                entry["status"] = "unconfigured"
-            elif figure.get("type") == "static":
-                entry["status"] = "static"
-            elif not figure.get("datasets") or any(not (project["data"] / d["source"]["file"]).is_file() for d in figure["datasets"]):
-                entry["status"] = "extraction-required"
-            else:
-                entry["status"] = "configured"
+        if args.command == "init-config":
+            write_discovery(args.output, discover(inventory, project["figures"]))
+            print(args.output)
+            return 0
+        inventory = reconcile(inventory, project)
         if args.status:
             inventory["images"] = [e for e in inventory["images"] if args.status in (e["status"], e["usage"])]
         print(json.dumps(inventory, indent=2))
@@ -46,7 +43,12 @@ def main():
         figures = {args.id: figures[args.id]}
     failed = False
     for name, figure in figures.items():
-        if figure.get("type") == "static":
+        status = classify(figure, project)
+        if status == "static":
+            continue
+        if status != "configured":
+            print(f"{name}: {status}")
+            failed = True
             continue
         try:
             output = render(figure, project, overwrite=args.overwrite or args.command == "validate", dry_run=args.dry_run or args.command == "validate")
