@@ -6,6 +6,7 @@ import json
 import numpy
 import matplotlib
 from .generators import generator_paths
+from .static_images import IMAGE_TYPES, image_paths
 
 def fingerprint(path):
     digest = sha256()
@@ -16,6 +17,9 @@ def fingerprint(path):
 
 def manifest(figure, project, output):
     sources = []
+    if figure.get("type") in IMAGE_TYPES:
+        source, _ = image_paths(figure, project)
+        sources.append({"role": "original_image", "path": str(source), "sha256": fingerprint(source)})
     if figure.get("type") == "python":
         script, inputs, deps = generator_paths(figure, project)
         sources.append({"role": "generator", "path": str(script), "sha256": fingerprint(script)})

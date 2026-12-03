@@ -4,6 +4,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from .config import merge, safe_output
 from .data import load_dataset
+from .static_images import IMAGE_TYPES, prepare_image
 from .generators import draw_generator
 from .histograms import draw_histogram_1d, draw_histogram_2d
 from .validation import validate_dataset
@@ -13,6 +14,13 @@ TYPES = {"histogram_1d", "histogram_2d", "scatter", "line", "errorbar", "heatmap
 
 def render(figure, project, *, overwrite=False, dry_run=False):
     kind = figure["type"]
+    if kind in IMAGE_TYPES:
+        output, info = prepare_image(figure, project, overwrite=overwrite, dry_run=dry_run)
+        if not dry_run:
+            record = manifest(figure, project, output)
+            record["image_processing"] = info
+            write_manifest(output.with_name(output.name + ".json"), record)
+        return output
     if kind not in TYPES:
         raise ValueError(f"Unsupported plot type: {kind}")
     style = merge(project["style"], figure.get("style", {}))

@@ -6,6 +6,7 @@ import yaml
 import json
 from .config import safe_output
 from .generators import generator_paths
+from .static_images import IMAGE_TYPES, image_paths
 
 def classify(figure, project):
     if figure is None:
@@ -14,6 +15,12 @@ def classify(figure, project):
         return "static"
     if figure.get("type") == "unclassified":
         return "unconfigured"
+    if figure.get("type") in IMAGE_TYPES:
+        try:
+            source, _ = image_paths(figure, project)
+        except (KeyError, TypeError, ValueError):
+            return "invalid-config"
+        return "configured" if source.is_file() else "missing-data"
     if figure.get("type") == "python":
         try:
             script, inputs, deps = generator_paths(figure, project)
