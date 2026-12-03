@@ -16,6 +16,9 @@ plot_types:
     histtype: step
   histogram_2d:
     cmap: viridis
+  line:
+    linestyle: '-'
+    linewidth: 1.5
   scatter:
     marker: o
     s: 20

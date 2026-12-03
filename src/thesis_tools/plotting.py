@@ -6,11 +6,12 @@ from .config import merge, safe_output
 from .data import load_dataset
 from .static_images import IMAGE_TYPES, prepare_image
 from .generators import draw_generator
-from .histograms import draw_histogram_1d, draw_histogram_2d
+from .dataset_config import DatasetConfig, PLOT_TYPES
+from .plot_methods import draw_dataset
 from .validation import validate_dataset
 from .provenance import manifest, write_manifest
 
-TYPES = {"histogram_1d", "histogram_2d", "scatter", "line", "errorbar", "heatmap", "python"}
+TYPES = PLOT_TYPES | {'python'}
 
 def render(figure, project, *, overwrite=False, dry_run=False):
     kind = figure["type"]
@@ -39,39 +40,20 @@ def render(figure, project, *, overwrite=False, dry_run=False):
         raise ValueError("Python generators use generator.inputs instead of datasets")
     if kind != "python" and not datasets:
         raise ValueError("At least one dataset is required")
-    loaded = [(ds, validate_dataset(kind, load_dataset(ds["source"], project["data"], kind=kind, project=project))) for ds in datasets]
+    configs = [DatasetConfig.from_mapping(ds, figure, style) for ds in datasets]
+    loaded = [(cfg, validate_dataset(cfg.kind, load_dataset(cfg.source, project['data'], kind=cfg.kind, project=project))) for cfg in configs]
     with plt.rc_context(style.get("rcParams", {})):
         fig, ax = plt.subplots(**style.get("figure", {}))
         try:
             if kind == "python":
                 ax.set(**merge(merge(style.get("axes", {}), profile.get("axes", {})), figure.get("axes", {})))
                 draw_generator(fig, ax, figure, project, style)
-            for ds, data in loaded:
-                options = merge(style.get("plot_types", {}).get(kind, {}), figure.get("parameters", {}))
-                options = merge(options, ds.get("style", {}))
-                if ds.get("label"):
-                    options["label"] = ds["label"]
-                if kind == "histogram_1d":
-                    draw_histogram_1d(ax, data, options)
-                elif kind == "histogram_2d":
-                    image = draw_histogram_2d(ax, data, options)
-                    colorbar = fig.colorbar(image, ax=ax)
-                    if ds.get("label"):
-                        colorbar.set_label(ds["label"])
-                elif kind == "scatter":
-                    ax.scatter(data["x"], data["y"], **options)
-                elif kind == "line":
-                    ax.plot(data["x"], data["y"], **options)
-                elif kind == "errorbar":
-                    ax.errorbar(data["x"], data["y"], xerr=data.get("xerr"), yerr=data.get("yerr"), **options)
-                elif kind == "heatmap":
-                    options.pop("label", None)
-                    image = ax.imshow(data["values"], **options)
-                    fig.colorbar(image, ax=ax)
+            for cfg, data in loaded:
+                draw_dataset(fig, ax, data, cfg)
             if kind != "python":
                 axes = {}
-                for ds, _ in loaded:
-                    for key, value in ds.get("axes", {}).items():
+                for cfg, _ in loaded:
+                    for key, value in cfg.axes.items():
                         if key not in ("xlabel", "ylabel"):
                             raise ValueError("Dataset axes supports xlabel and ylabel only")
                         if key in axes and axes[key] != value and key not in figure.get("axes", {}):

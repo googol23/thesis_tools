@@ -7,6 +7,7 @@ import json
 from .config import safe_output
 from .generators import generator_paths
 from .extractors import extractor_paths
+from .dataset_config import DatasetConfig, PLOT_TYPES
 from .static_images import IMAGE_TYPES, image_paths
 
 def classify(figure, project):
@@ -29,7 +30,7 @@ def classify(figure, project):
         except (KeyError, TypeError, ValueError):
             return "invalid-config"
         return "configured" if all(p.is_file() for p in [script, *inputs.values(), *deps]) else "missing-data"
-    if figure.get("type") not in {"histogram_1d", "histogram_2d", "scatter", "line", "errorbar", "heatmap"}:
+    if figure.get("type") not in PLOT_TYPES:
         return "invalid-config"
     datasets = figure.get("datasets", [])
     if not isinstance(datasets, list):
@@ -37,18 +38,18 @@ def classify(figure, project):
     if not datasets:
         return "extraction-required"
     for ds in datasets:
-        if not isinstance(ds, dict) or not isinstance(ds.get("source"), dict):
-            return "invalid-config"
-        name = ds["source"].get("file")
-        if not name or not isinstance(name, str):
-            return "invalid-config"
-        if ds["source"].get("format") == "python":
-            try:
-                script, deps = extractor_paths(ds["source"], project)
-            except (KeyError, TypeError, ValueError):
+        try:
+            cfg = DatasetConfig.from_mapping(ds, figure, project.get("style", {}))
+            source = cfg.source
+            name = source.get("file")
+            if not name or not isinstance(name, str):
                 return "invalid-config"
-            if not all(p.is_file() for p in [script, *deps]):
-                return "missing-data"
+            if source.get("format") == "python":
+                script, deps = extractor_paths(source, project)
+                if not all(p.is_file() for p in [script, *deps]):
+                    return "missing-data"
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return "invalid-config"
         if not (project["data"] / name).is_file():
             return "missing-data"
     try:

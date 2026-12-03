@@ -1,0 +1,98 @@
+schema_version: 1
+figures:
+  images_chapter_02_ENC_vs_peaking_shaping_voltage_4stages:
+    type: line
+    original_image: images/chapter_02/ENC_vs_peaking_shaping_voltage_4stages.png
+    output: images/chapter_02/ENC_vs_peaking_shaping_voltage_4stages.pdf
+    axes:
+      xlabel: Peaking time [ns]
+      ylabel: ENC [e]
+      xscale: log
+      yscale: log
+      xlim: [0.1, 1000000]
+      ylim: [1, 100000]
+    legend:
+      loc: lower center
+      title: "M1UL1B2010092A2 — 62 x 42 mm, microcable 25.7 cm"
+    source_defaults:
+      format: python
+      file: M1UL1B2010092A2.txt
+      script: chapter_02/enc_extract.py
+      dependencies: [chapter_02/enc_model.py]
+      parameters:
+        sensor_length_mm: 42
+        cable_length_cm: 25.7
+        tau_min_ns: 0.1
+        tau_max_ns: 1000000
+        tau_points: 300
+        mark_tau_ns: 90
+        enc1f_per_pf: 50
+    datasets:
+      - id: voltage
+        label: Voltage ENC
+        source: {parameters: {component: voltage}}
+        style: {color: '#0072B2', linestyle: ':', marker: 'None'}
+      - id: flicker
+        label: 1/f ENC
+        source: {parameters: {component: flicker}}
+        style: {color: '#009E73', linestyle: '--', marker: 'None'}
+      - id: reference
+        label: Peaking time = 90 ns
+        source: {parameters: {component: reference, reference_ylim: [1, 100000]}}
+        style: {color: '0.45', linestyle: ':', marker: 'None'}
+      - id: total_0
+        label: 'Total ENC — Φ=0 neq/cm², Ic(150 V)'
+        source: {parameters: {component: total, fluence: 0}}
+        style: {color: '#D55E00', linestyle: '-', marker: 'None'}
+      - id: current_0
+        label: 'Current ENC/channel — Φ=0 neq/cm²'
+        source: {parameters: {component: current, fluence: 0}}
+        style: {color: '#D55E00', linestyle: '-.', marker: 'None'}
+      - id: marker_0
+        source: {parameters: {component: marker, fluence: 0}}
+        style: {color: '#D55E00', linestyle: 'None', marker: o, zorder: 8}
+      - id: guide_0
+        source: {parameters: {component: guide, fluence: 0}}
+        style: {color: '#D55E00', linestyle: ':', marker: 'None'}
+      - id: total_1
+        label: 'Total ENC — Φ=1e13 neq/cm², Ic(150 V)'
+        source: {parameters: {component: total, fluence: 1.0e+13}}
+        style: {color: '#E69F00', linestyle: '-', marker: 'None'}
+      - id: current_1
+        label: 'Current ENC/channel — Φ=1e13 neq/cm²'
+        source: {parameters: {component: current, fluence: 1.0e+13}}
+        style: {color: '#E69F00', linestyle: '-.', marker: 'None'}
+      - id: marker_1
+        source: {parameters: {component: marker, fluence: 1.0e+13}}
+        style: {color: '#E69F00', linestyle: 'None', marker: o, zorder: 8}
+      - id: guide_1
+        source: {parameters: {component: guide, fluence: 1.0e+13}}
+        style: {color: '#E69F00', linestyle: ':', marker: 'None'}
+      - id: total_2
+        label: 'Total ENC — Φ=5e13 neq/cm², Ic(final V)'
+        source: {parameters: {component: total, fluence: 5.0e+13}}
+        style: {color: '#56B4E9', linestyle: '-', marker: 'None'}
+      - id: current_2
+        label: 'Current ENC/channel — Φ=5e13 neq/cm²'
+        source: {parameters: {component: current, fluence: 5.0e+13}}
+        style: {color: '#56B4E9', linestyle: '-.', marker: 'None'}
+      - id: marker_2
+        source: {parameters: {component: marker, fluence: 5.0e+13}}
+        style: {color: '#56B4E9', linestyle: 'None', marker: o, zorder: 8}
+      - id: guide_2
+        source: {parameters: {component: guide, fluence: 5.0e+13}}
+        style: {color: '#56B4E9', linestyle: ':', marker: 'None'}
+      - id: total_3
+        label: 'Total ENC — Φ=1e14 neq/cm², Ic(final V)'
+        source: {parameters: {component: total, fluence: 1.0e+14}}
+        style: {color: '#CC79A7', linestyle: '-', marker: 'None'}
+      - id: current_3
+        label: 'Current ENC/channel — Φ=1e14 neq/cm²'
+        source: {parameters: {component: current, fluence: 1.0e+14}}
+        style: {color: '#CC79A7', linestyle: '-.', marker: 'None'}
+      - id: marker_3
+        source: {parameters: {component: marker, fluence: 1.0e+14}}
+        style: {color: '#CC79A7', linestyle: 'None', marker: o, zorder: 8}
+      - id: guide_3
+        source: {parameters: {component: guide, fluence: 1.0e+14}}
+        style: {color: '#CC79A7', linestyle: ':', marker: 'None'}

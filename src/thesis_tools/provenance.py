@@ -7,6 +7,8 @@ import numpy
 import matplotlib
 from .generators import generator_paths
 from .extractors import extractor_paths
+from .dataset_config import DatasetConfig
+from .config import merge
 from .static_images import IMAGE_TYPES, image_paths
 
 def fingerprint(path):
@@ -28,7 +30,8 @@ def manifest(figure, project, output):
                        for key, path in inputs.items())
         sources.extend({"role": "dependency", "path": str(path), "sha256": fingerprint(path)} for path in deps)
     for ds in figure.get("datasets", []):
-        source = ds["source"]
+        cfg = DatasetConfig.from_mapping(ds, figure, merge(project["style"], figure.get("style", {})))
+        source = cfg.source
         path = project["data"] / source["file"]
         sources.append({"id": ds.get("id"), "source": source, "sha256": fingerprint(path),
                         "origin": ds.get("origin", "unspecified")})

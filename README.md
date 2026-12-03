@@ -164,3 +164,5 @@ Complex custom plots can use trusted Python generators; see [generator interface
 Diagrams and photographs can be copied unchanged or optionally resized to a target print resolution. See [static image processing](docs/static-images.md).
 
 Python dataset extractors can transform raw measurement files into numerical arrays for standard plot templates. See [dataset extraction](docs/extractors.md).
+
+Standard plot methods consume a shared `DatasetConfig`. See [dataset configuration](docs/dataset-config.md) for mixed dataset types and the four-stage ENC line example.
