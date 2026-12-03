@@ -124,7 +124,15 @@ thesis-tools --config integration/project.yaml init-config --status used --outpu
 
 Existing definitions for selected images retain their IDs and source data. The original registry is not changed. Review unresolved references before treating an image as unused.
 
- Review the generated file, classify the figures, specify source datasets and axis labels, then set `config.figures` in project.yaml to `figures_selected.yaml`.
+To copy original referenced images into a local review directory:
+
+```bash
+thesis-tools --config integration/project.yaml preview --status used --output-dir preview
+```
+
+The default selection is used images. The destination is relative to the project YAML, so this creates `integration/preview/` while retaining the original image paths and formats. Selection follows the current LaTeX inventory, not the figure registry. Existing copies are skipped unless `--overwrite` is supplied. Stale copies are not deleted; choose a fresh directory for an exact new snapshot. The preview must be outside and separate from the thesis root.
+
+Review the generated file, classify the figures, specify source datasets and axis labels, then set `config.figures` in project.yaml to `figures_selected.yaml`.
 
 Validate and render one configured figure (replace FIGURE_ID with its configuration key):
 

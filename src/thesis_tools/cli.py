@@ -8,6 +8,7 @@ from pathlib import Path
 from .config import load_project
 from .inventory import scan
 from .plotting import render
+from .preview import copy_inventory_images
 from .registry import reconcile, discover, write_discovery, classify, select_images, discover_used
 
 def main():
@@ -24,6 +25,10 @@ def main():
     init.add_argument("--output", required=True)
     init.add_argument("--status", choices=("used",), help="Export only referenced images, preserving their existing definitions")
     init.add_argument("--image", action="append", default=[], help="Select an exact thesis-relative image path; repeat for multiple images")
+    preview = sub.add_parser("preview", help="Copy original thesis images for review")
+    preview.add_argument("--status", choices=("used", "unused", "all"), default="used")
+    preview.add_argument("--output-dir", default="preview", help="Directory relative to project configuration")
+    preview.add_argument("--overwrite", action="store_true")
     for command in ("render", "validate"):
         p = sub.add_parser(command)
         p.add_argument("--id")
@@ -33,15 +38,27 @@ def main():
     args = parser.parse_args()
     try:
         project = load_project(args.config, trust_python=args.trust_python_style,
-                               inventory_only=args.command in ("scan", "list", "report", "init-config", "check-refs"))
+                               inventory_only=args.command in ("scan", "list", "report", "init-config", "check-refs", "preview"))
     except (ValueError, OSError, KeyError) as exc:
         parser.error(str(exc))
     if args.command == "check-refs":
         result = check_references(project["root"])
         print(json.dumps(result, indent=2))
         return int(bool(result["undefined_references"] or result["duplicate_labels"]))
-    if args.command in ("scan", "list", "report", "init-config"):
+    if args.command in ("scan", "list", "report", "init-config", "preview"):
         inventory = scan(project["root"], project["project"].get("image_directories", ["images"]), project["project"].get("main_tex"))
+        if args.command == "preview":
+            selected = [e for e in inventory["images"]
+                        if args.status == "all" or e["usage"] == args.status]
+            destination = Path(args.config).resolve().parent / args.output_dir
+            try:
+                result = copy_inventory_images(project["root"], selected, destination,
+                                               overwrite=args.overwrite)
+            except (ValueError, OSError) as exc:
+                parser.error(str(exc))
+            result["unresolved_count"] = len(inventory["unresolved"])
+            print(json.dumps(result, indent=2))
+            return int(bool(result["missing_count"]))
         if args.command == "init-config":
             try:
                 selected = select_images(inventory, args.image)
