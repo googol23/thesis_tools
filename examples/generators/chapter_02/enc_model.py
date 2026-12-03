@@ -14,12 +14,23 @@ def temperature_scale(source, target):
     return (b/a)**2 * np.exp(-1.21/(2*8.617333262e-5)*(1/b-1/a))
 
 
-def read_iv(path, tolerance=1e-9):
+def _read_iv_table(path, tolerance):
     data = np.loadtxt(path, skiprows=1, ndmin=2)
     if data.shape[1] < 5 or not np.isfinite(data).all():
         raise ValueError("Invalid IV table")
     if not np.any(np.isclose(data[-1, 0], [200, 250, 350, 500], atol=tolerance, rtol=0)):
         raise ValueError("Invalid final IV voltage")
+    return data
+
+
+def read_final_iv(path, tolerance=1e-9):
+    """Final-row current corrected to -10 C (no 150 V row required)."""
+    final = _read_iv_table(path, tolerance)[-1]
+    return final[4] * temperature_scale(final[2], -10)
+
+
+def read_iv(path, tolerance=1e-9):
+    data = _read_iv_table(path, tolerance)
     rows = np.flatnonzero(np.isclose(data[:, 0], 150, atol=tolerance, rtol=0))
     if not len(rows):
         raise ValueError("Missing 150 V measurement")
@@ -27,12 +38,14 @@ def read_iv(path, tolerance=1e-9):
     return a[4]*temperature_scale(a[2], -10), b[4]*temperature_scale(b[2], -10)
 
 
-def components(tau_ns, length_mm, cable_cm, ic150, icfinal, fluence, enc1f_per_pf=50):
+def components(tau_ns, length_mm, cable_cm, ic150, icfinal, fluence, enc1f_per_pf=50, *, baseline_mode='stage'):
     tau = np.asarray(tau_ns, dtype=float)*1e-9
     if np.any(tau <= 0):
         raise ValueError("Peaking time must be positive")
     c_pf = length_mm/10*1.02 + cable_cm*.38
-    baseline = ic150 if fluence in (0., 1e13) else icfinal
+    if baseline_mode not in ("stage", "final"):
+        raise ValueError("Unknown leakage baseline mode")
+    baseline = ic150 if baseline_mode == "stage" and fluence in (0., 1e13) else icfinal
     volume = length_mm/10 * 6.2 * .032
     leakage = (baseline + 4e-17*fluence*volume*temperature_scale(20, -10))/1024
     i2 = 4*K_B*T/1.5e6 + 4*K_B*T/20e6 + 2*Q_E*(leakage+9e-9+9e-9)

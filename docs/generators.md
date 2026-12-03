@@ -37,3 +37,7 @@ data are included. The source formulae are extracted from the supplied script.
 
 The example uses plain Matplotlib rather than mplhep ATLAS style. Set shared
 rcParams in style.yaml. The provided cosmetics are a starting approximation.
+
+## Two-module ENC components at 90 ns
+
+Use enc_components_figure.yaml and chapter_02/enc_components_90ns.py with the shared enc_model.py. Supply the actual selected short and long module names, sensor lengths, cable lengths and IV files. Unlike the four-stage figure, this source uses the final IV row for the baseline at fluence 1e13. The plotted current component is full parallel noise, not leakage-only shot noise. Defaults are the original script's 20–10000 ns, 300 samples and 90 ns reference; adjust to the actual original invocation if needed. No automatic selection is performed. The palette is local to the generator and all other common cosmetics inherit the shared style.
