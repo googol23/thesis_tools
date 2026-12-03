@@ -1,1 +1,142 @@
 # thesis_tools
+
+Python utilities for inventorying LaTeX thesis images and regenerating scientific plots from source data with consistent, configurable styling.
+
+## Getting started
+
+### 1. Requirements
+
+- Python 3.11 or newer
+- Git
+- pip and Python virtual environment support
+
+### 2. Installation
+
+On Linux or macOS:
+
+```bash
+git clone https://github.com/googol23/thesis_tools.git
+cd thesis_tools
+
+python3 -m venv .venv
+source .venv/bin/activate
+
+python -m pip install --upgrade pip
+python -m pip install -e .
+```
+
+On Windows PowerShell, create the environment with `python -m venv .venv` and activate it with `.\.venv\Scripts\Activate.ps1` instead.
+
+For development and automated tests:
+
+```bash
+python -m pip install -e ".[test]"
+```
+
+For optional CERN ROOT tree data support through Uproot:
+
+```bash
+python -m pip install -e ".[test,root]"
+```
+
+### 3. Verify the installation
+
+```bash
+thesis-tools --help
+python -m pip check
+python -m pytest -v
+```
+
+The last command requires the test extra.
+
+### 4. Run the included example
+
+From the repository root:
+
+```bash
+thesis-tools scan
+thesis-tools validate
+thesis-tools render --all
+ls generated/
+```
+
+The example uses synthetic data and deliberately missing original images to demonstrate unresolved-reference reporting. Rendering produces `generated/histogram.pdf` and `generated/scatter.png`, each accompanied by a JSON provenance file. Existing generated outputs are protected; use `--overwrite` only when intentionally regenerating them.
+
+## Using your own LaTeX thesis
+
+Keep your thesis clone and scientific datasets independent of this repository. A temporary clone inside the workspace must be excluded from Git (for example via `.git/info/exclude`). Never commit Overleaf credentials, private thesis files or datasets.
+
+Create a local integration workspace:
+
+```bash
+mkdir -p integration/{data,generated}
+cp configs/style.yaml integration/style.yaml
+```
+
+Create `integration/project.yaml`:
+
+```yaml
+schema_version: 1
+project:
+  root: /absolute/path/to/thesis
+  main_tex: main.tex
+  image_directories: [images]
+data:
+  root: data
+output:
+  directory: generated
+config:
+  style: style.yaml
+  figures: figures.yaml
+```
+
+Replace the thesis root with your actual clone path. Relative paths are resolved against the project configuration directory. The output directory must be outside the thesis root.
+
+Create `integration/figures.yaml`:
+
+```yaml
+schema_version: 1
+figures: {}
+```
+
+Scan the thesis and export the inventory:
+
+```bash
+thesis-tools --config integration/project.yaml scan > integration/inventory.json
+thesis-tools --config integration/project.yaml list --format csv > integration/inventory.csv
+```
+
+The scanner follows standard LaTeX input/include references recursively from the main entry point and inventories nested image directories. It does not expand arbitrary TeX macros or evaluate conditional compilation.
+
+Generate configuration for a small subset of images (replace the example path with an actual inventory entry):
+
+```bash
+thesis-tools --config integration/project.yaml init-config \
+    --image images/chapter_01/example.pdf \
+    --output integration/figures_selected.yaml
+```
+
+Repeat `--image` for additional figures. Review the generated file, classify the figures, specify source datasets and axis labels, then set `config.figures` in project.yaml to `figures_selected.yaml`.
+
+Validate and render one configured figure (replace FIGURE_ID with its configuration key):
+
+```bash
+thesis-tools --config integration/project.yaml validate --id FIGURE_ID
+thesis-tools --config integration/project.yaml render --id FIGURE_ID
+```
+
+See [real-project integration instructions](docs/real-project.md) for additional guidance and [example figure definitions](configs/figures.yaml) for configuration syntax.
+
+## Updating
+
+```bash
+git pull --ff-only origin main
+python -m pip install -e ".[test]"
+python -m pytest -v
+```
+
+Run these commands from the repository root with the virtual environment activated.
+
+## Current scope
+
+Supported plot types include 1D and 2D histograms, scatter plots, line plots, error bars and heatmaps. YAML/JSON figure definitions and shared cosmetic settings drive rendering. Trusted Python style files can be enabled explicitly with `--trust-python-style`. Missing source data is registered for future recovery; image digitization is not implemented yet.
