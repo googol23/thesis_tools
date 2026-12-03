@@ -94,3 +94,14 @@ def select_images(inventory, paths):
     return {**inventory, "images": [
         entry for entry in inventory["images"] if entry["image"] in requested
     ]}
+
+
+def discover_used(inventory, figures):
+    """Export a used-only subset without changing the source registry or IDs."""
+    used = [entry for entry in inventory["images"] if entry["usage"] == "used"]
+    paths = {entry["image"] for entry in used}
+    # Reserve existing IDs, even those not exported, to avoid reassigning them.
+    result = discover({**inventory, "images": used}, figures)
+    result["figures"] = {key: value for key, value in result["figures"].items()
+                         if value.get("original_image") in paths}
+    return result

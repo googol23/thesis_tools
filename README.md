@@ -116,7 +116,15 @@ thesis-tools --config integration/project.yaml init-config \
     --output integration/figures_selected.yaml
 ```
 
-Repeat `--image` for additional figures. Review the generated file, classify the figures, specify source datasets and axis labels, then set `config.figures` in project.yaml to `figures_selected.yaml`.
+Repeat `--image` for additional figures. To export only images referenced by the scanned LaTeX documents, use:
+
+```bash
+thesis-tools --config integration/project.yaml init-config --status used --output integration/figures_used.yaml
+```
+
+Existing definitions for selected images retain their IDs and source data. The original registry is not changed. Review unresolved references before treating an image as unused.
+
+ Review the generated file, classify the figures, specify source datasets and axis labels, then set `config.figures` in project.yaml to `figures_selected.yaml`.
 
 Validate and render one configured figure (replace FIGURE_ID with its configuration key):
 

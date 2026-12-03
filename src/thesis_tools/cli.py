@@ -8,7 +8,7 @@ from pathlib import Path
 from .config import load_project
 from .inventory import scan
 from .plotting import render
-from .registry import reconcile, discover, write_discovery, classify, select_images
+from .registry import reconcile, discover, write_discovery, classify, select_images, discover_used
 
 def main():
     parser = argparse.ArgumentParser(prog="thesis-tools")
@@ -22,6 +22,7 @@ def main():
     sub.add_parser("check-refs")
     init = sub.add_parser("init-config")
     init.add_argument("--output", required=True)
+    init.add_argument("--status", choices=("used",), help="Export only referenced images, preserving their existing definitions")
     init.add_argument("--image", action="append", default=[], help="Select an exact thesis-relative image path; repeat for multiple images")
     for command in ("render", "validate"):
         p = sub.add_parser(command)
@@ -44,7 +45,9 @@ def main():
         if args.command == "init-config":
             try:
                 selected = select_images(inventory, args.image)
-                write_discovery(args.output, discover(selected, project["figures"]))
+                definitions = (discover_used(selected, project["figures"])
+                               if args.status == "used" else discover(selected, project["figures"]))
+                write_discovery(args.output, definitions)
             except (ValueError, OSError) as exc:
                 parser.error(str(exc))
             print(args.output)
