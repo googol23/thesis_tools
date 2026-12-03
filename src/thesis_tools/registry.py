@@ -5,6 +5,7 @@ import re
 import yaml
 import json
 from .config import safe_output
+from .generators import generator_paths
 
 def classify(figure, project):
     if figure is None:
@@ -13,6 +14,13 @@ def classify(figure, project):
         return "static"
     if figure.get("type") == "unclassified":
         return "unconfigured"
+    if figure.get("type") == "python":
+        try:
+            script, inputs, deps = generator_paths(figure, project)
+            safe_output(project["output"], figure["output"])
+        except (KeyError, TypeError, ValueError):
+            return "invalid-config"
+        return "configured" if all(p.is_file() for p in [script, *inputs.values(), *deps]) else "missing-data"
     if figure.get("type") not in {"histogram_1d", "histogram_2d", "scatter", "line", "errorbar", "heatmap"}:
         return "invalid-config"
     datasets = figure.get("datasets", [])

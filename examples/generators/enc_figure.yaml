@@ -1,0 +1,25 @@
+schema_version: 1
+figures:
+  images_chapter_02_ENC_vs_peaking_shaping_voltage_4stages:
+    type: python
+    original_image: images/chapter_02/ENC_vs_peaking_shaping_voltage_4stages.png
+    output: images/chapter_02/ENC_vs_peaking_shaping_voltage_4stages.pdf
+    generator:
+      script: chapter_02/enc_shaping.py
+      dependencies: [chapter_02/enc_model.py]
+      style_profile: enc_shaping
+      inputs:
+        iv: REPLACE_WITH_SELECTED_IV_FILE.txt
+      parameters:
+        sensor_length_mm: 42
+        cable_length_cm: 25.7
+        tau_min_ns: 0.1
+        tau_max_ns: 1000000
+        tau_points: 300
+        mark_tau_ns: 90
+        enc1f_per_pf: 50
+    style:
+      figure:
+        figsize: [10, 7]
+    legend:
+      title: "Shaping-dependent voltage-noise model — sensor M1UL1B2010092A2"

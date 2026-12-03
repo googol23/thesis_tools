@@ -4,11 +4,12 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from .config import merge, safe_output
 from .data import load_dataset
+from .generators import draw_generator
 from .histograms import draw_histogram_1d, draw_histogram_2d
 from .validation import validate_dataset
 from .provenance import manifest, write_manifest
 
-TYPES = {"histogram_1d", "histogram_2d", "scatter", "line", "errorbar", "heatmap"}
+TYPES = {"histogram_1d", "histogram_2d", "scatter", "line", "errorbar", "heatmap", "python"}
 
 def render(figure, project, *, overwrite=False, dry_run=False):
     kind = figure["type"]
@@ -19,13 +20,17 @@ def render(figure, project, *, overwrite=False, dry_run=False):
     metadata = output.with_name(output.name + ".json")
     if (output.exists() or metadata.exists()) and not overwrite:
         raise FileExistsError(output)
-    datasets = figure["datasets"]
-    if not datasets:
+    datasets = figure.get("datasets", [])
+    if kind == "python" and datasets:
+        raise ValueError("Python generators use generator.inputs instead of datasets")
+    if kind != "python" and not datasets:
         raise ValueError("At least one dataset is required")
     loaded = [(ds, validate_dataset(kind, load_dataset(ds["source"], project["data"], kind=kind))) for ds in datasets]
     with plt.rc_context(style.get("rcParams", {})):
         fig, ax = plt.subplots(**style.get("figure", {}))
         try:
+            if kind == "python":
+                draw_generator(fig, ax, figure, project, style)
             for ds, data in loaded:
                 options = merge(style.get("plot_types", {}).get(kind, {}), figure.get("parameters", {}))
                 options = merge(options, ds.get("style", {}))
@@ -48,7 +53,7 @@ def render(figure, project, *, overwrite=False, dry_run=False):
                     options.pop("label", None)
                     image = ax.imshow(data["values"], **options)
                     fig.colorbar(image, ax=ax)
-            axes = {}
+            axes = style.get("generators", {}).get(figure.get("generator", {}).get("style_profile", ""), {}).get("axes", {}).copy() if kind == "python" else {}
             for ds, _ in loaded:
                 for key, value in ds.get("axes", {}).items():
                     if key not in ("xlabel", "ylabel"):
@@ -58,7 +63,8 @@ def render(figure, project, *, overwrite=False, dry_run=False):
                     axes[key] = value
             ax.set(**merge(axes, figure.get("axes", {})))
             if ax.get_legend_handles_labels()[0]:
-                ax.legend(**figure.get("legend", {}))
+                legend = style.get("generators", {}).get(figure.get("generator", {}).get("style_profile", ""), {}).get("legend", {}) if kind == "python" else {}
+                ax.legend(**merge(legend, figure.get("legend", {})))
             if not dry_run:
                 output.parent.mkdir(parents=True, exist_ok=True)
                 fig.savefig(output, **style.get("export", {}))

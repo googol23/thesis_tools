@@ -158,3 +158,5 @@ Run these commands from the repository root with the virtual environment activat
 Supported plot types include 1D and 2D histograms, scatter plots, line plots, error bars and heatmaps. YAML/JSON figure definitions and shared cosmetic settings drive rendering. Trusted Python style files can be enabled explicitly with `--trust-python-style`. Missing source data is registered for future recovery; image digitization is not implemented yet.
 
 See [histogram templates](docs/histograms.md) for ROOT TH1/TH2 and ASCII bin-table examples.
+
+Complex custom plots can use trusted Python generators; see [generator interface and ENC example](docs/generators.md).

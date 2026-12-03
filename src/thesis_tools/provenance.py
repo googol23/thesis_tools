@@ -5,6 +5,7 @@ import platform
 import json
 import numpy
 import matplotlib
+from .generators import generator_paths
 
 def fingerprint(path):
     digest = sha256()
@@ -15,7 +16,13 @@ def fingerprint(path):
 
 def manifest(figure, project, output):
     sources = []
-    for ds in figure["datasets"]:
+    if figure.get("type") == "python":
+        script, inputs, deps = generator_paths(figure, project)
+        sources.append({"role": "generator", "path": str(script), "sha256": fingerprint(script)})
+        sources.extend({"role": "input", "id": key, "path": str(path), "sha256": fingerprint(path)}
+                       for key, path in inputs.items())
+        sources.extend({"role": "dependency", "path": str(path), "sha256": fingerprint(path)} for path in deps)
+    for ds in figure.get("datasets", []):
         source = ds["source"]
         path = project["data"] / source["file"]
         sources.append({"id": ds.get("id"), "source": source, "sha256": fingerprint(path),

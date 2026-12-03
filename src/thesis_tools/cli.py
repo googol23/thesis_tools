@@ -15,6 +15,7 @@ def main():
     parser = argparse.ArgumentParser(prog="thesis-tools")
     parser.add_argument("--config", default="configs/project.yaml")
     parser.add_argument("--trust-python-style", action="store_true")
+    parser.add_argument("--trust-python-generators", action="store_true", help="Execute trusted local Python figure generators")
     sub = parser.add_subparsers(dest="command", required=True)
     for command in ("scan", "list", "report"):
         p = sub.add_parser(command)
@@ -38,6 +39,7 @@ def main():
     args = parser.parse_args()
     try:
         project = load_project(args.config, trust_python=args.trust_python_style,
+                               trust_generators=args.trust_python_generators,
                                inventory_only=args.command in ("scan", "list", "report", "init-config", "check-refs", "preview"))
     except (ValueError, OSError, KeyError) as exc:
         parser.error(str(exc))

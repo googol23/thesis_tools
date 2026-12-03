@@ -15,7 +15,7 @@ def load_mapping(path, *, python_style=False):
         raise ValueError(f"Expected mapping: {path}")
     return value
 
-def load_project(path, *, trust_python=False, inventory_only=False):
+def load_project(path, *, trust_python=False, inventory_only=False, trust_generators=False):
     path = Path(path).resolve()
     cfg = load_mapping(path)
     if cfg.get("schema_version") != 1:
@@ -37,7 +37,9 @@ def load_project(path, *, trust_python=False, inventory_only=False):
     if definitions.get("schema_version") != 1 or not isinstance(definitions.get("figures"), dict):
         raise ValueError("Invalid figures configuration")
     return {"root": root, "data": data, "output": output,
-            "project": project, "style": style, "figures": definitions["figures"]}
+            "project": project, "style": style, "figures": definitions["figures"],
+            "generators": (base / cfg.get("generators", {}).get("root", "generators")).resolve(),
+            "trust_generators": trust_generators}
 
 def merge(base, override):
     result = dict(base)
