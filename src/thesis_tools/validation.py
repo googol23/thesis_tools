@@ -4,8 +4,13 @@ import numpy as np
 def validate_dataset(kind, data):
     if not isinstance(data, dict):
         raise ValueError("Dataset must be a mapping")
+    binned_2d = "xedges" in data or "yedges" in data
+    if ("edges" in data and kind != "histogram_1d") or (binned_2d and kind != "histogram_2d"):
+        raise ValueError("Histogram dimensionality does not match plot type")
     required = ({"edges", "values"} if "edges" in data else {"x"}) if kind == "histogram_1d" else (
         {"values"} if kind == "heatmap" else {"x", "y"})
+    if binned_2d:
+        required = {"xedges", "yedges", "values"}
     missing = required - data.keys()
     if missing:
         raise ValueError("Missing dataset fields: " + ", ".join(sorted(missing)))
@@ -15,6 +20,14 @@ def validate_dataset(kind, data):
         if a.size == 0 or a.dtype.kind not in "iuf" or not np.isfinite(a).all():
             raise ValueError(f"{key}: expected nonempty finite real numeric data")
         arrays[key] = a
+    if binned_2d:
+        xedges, yedges, values = (arrays[k] for k in ("xedges", "yedges", "values"))
+        for edges in (xedges, yedges):
+            if edges.ndim != 1 or len(edges) < 2 or not np.all(np.diff(edges.astype(float)) > 0):
+                raise ValueError("2D histogram requires strictly increasing bin edges")
+        if values.shape != (len(xedges) - 1, len(yedges) - 1) or "weights" in arrays:
+            raise ValueError("2D histogram shape or weights invalid")
+        return arrays
     if kind == "heatmap":
         if arrays["values"].ndim != 2:
             raise ValueError("Heatmap values must be two-dimensional")

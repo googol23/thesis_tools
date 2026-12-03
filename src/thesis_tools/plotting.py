@@ -4,6 +4,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from .config import merge, safe_output
 from .data import load_dataset
+from .histograms import draw_histogram_1d, draw_histogram_2d
 from .validation import validate_dataset
 from .provenance import manifest, write_manifest
 
@@ -21,7 +22,7 @@ def render(figure, project, *, overwrite=False, dry_run=False):
     datasets = figure["datasets"]
     if not datasets:
         raise ValueError("At least one dataset is required")
-    loaded = [(ds, validate_dataset(kind, load_dataset(ds["source"], project["data"]))) for ds in datasets]
+    loaded = [(ds, validate_dataset(kind, load_dataset(ds["source"], project["data"], kind=kind))) for ds in datasets]
     with plt.rc_context(style.get("rcParams", {})):
         fig, ax = plt.subplots(**style.get("figure", {}))
         try:
@@ -31,17 +32,12 @@ def render(figure, project, *, overwrite=False, dry_run=False):
                 if ds.get("label"):
                     options["label"] = ds["label"]
                 if kind == "histogram_1d":
-                    if "edges" in data:
-                        options.pop("histtype", None)
-                        if any(k in options for k in ("bins", "range", "density")):
-                            raise ValueError("Pre-binned histogram cannot be rebinned or normalized implicitly")
-                        ax.stairs(data["values"], data["edges"], **options)
-                    else:
-                        ax.hist(data["x"], weights=data.get("weights"), **options)
+                    draw_histogram_1d(ax, data, options)
                 elif kind == "histogram_2d":
-                    options.pop("label", None)
-                    image = ax.hist2d(data["x"], data["y"], weights=data.get("weights"), **options)[3]
-                    fig.colorbar(image, ax=ax)
+                    image = draw_histogram_2d(ax, data, options)
+                    colorbar = fig.colorbar(image, ax=ax)
+                    if ds.get("label"):
+                        colorbar.set_label(ds["label"])
                 elif kind == "scatter":
                     ax.scatter(data["x"], data["y"], **options)
                 elif kind == "line":
@@ -52,7 +48,15 @@ def render(figure, project, *, overwrite=False, dry_run=False):
                     options.pop("label", None)
                     image = ax.imshow(data["values"], **options)
                     fig.colorbar(image, ax=ax)
-            ax.set(**figure.get("axes", {}))
+            axes = {}
+            for ds, _ in loaded:
+                for key, value in ds.get("axes", {}).items():
+                    if key not in ("xlabel", "ylabel"):
+                        raise ValueError("Dataset axes supports xlabel and ylabel only")
+                    if key in axes and axes[key] != value and key not in figure.get("axes", {}):
+                        raise ValueError(f"Conflicting dataset {key}; specify figure axes")
+                    axes[key] = value
+            ax.set(**merge(axes, figure.get("axes", {})))
             if ax.get_legend_handles_labels()[0]:
                 ax.legend(**figure.get("legend", {}))
             if not dry_run:

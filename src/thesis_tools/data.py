@@ -2,11 +2,14 @@
 from pathlib import Path
 import json
 import numpy as np
+from .histograms import load_ascii_histogram, load_root_histogram
 
-def load_dataset(source, root):
+def load_dataset(source, root, *, kind=None):
     path = Path(root) / source["file"]
     fmt = source.get("format", path.suffix.lower().lstrip("."))
     fields = source.get("columns", {})
+    if fmt == "ascii":
+        return load_ascii_histogram(path, source, kind)
     if fmt in ("csv", "tsv", "txt", "dat"):
         delimiter = source.get("delimiter", {"csv": ",", "tsv": "\t"}.get(fmt))
         raw = np.genfromtxt(path, delimiter=delimiter, names=True, encoding="utf-8")
@@ -26,6 +29,8 @@ def load_dataset(source, root):
     if fmt == "root":
         import uproot
         with uproot.open(path) as raw:
-            tree = raw[source["path"]]
-            return {key: tree[name].array(library="np") for key, name in fields.items()}
+            object_path = source.get("object", source.get("path"))
+            if not isinstance(object_path, str) or not object_path:
+                raise ValueError("ROOT source requires a histogram object path")
+            return load_root_histogram(raw[object_path])
     raise ValueError(f"Unsupported data format: {fmt}")

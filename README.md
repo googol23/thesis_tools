@@ -33,7 +33,7 @@ For development and automated tests:
 python -m pip install -e ".[test]"
 ```
 
-For optional CERN ROOT tree data support through Uproot:
+For optional CERN ROOT histogram object support through Uproot:
 
 ```bash
 python -m pip install -e ".[test,root]"
@@ -148,3 +148,5 @@ Run these commands from the repository root with the virtual environment activat
 ## Current scope
 
 Supported plot types include 1D and 2D histograms, scatter plots, line plots, error bars and heatmaps. YAML/JSON figure definitions and shared cosmetic settings drive rendering. Trusted Python style files can be enabled explicitly with `--trust-python-style`. Missing source data is registered for future recovery; image digitization is not implemented yet.
+
+See [histogram templates](docs/histograms.md) for ROOT TH1/TH2 and ASCII bin-table examples.
