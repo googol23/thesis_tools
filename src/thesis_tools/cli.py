@@ -30,7 +30,11 @@ def main():
         p.add_argument("--dry-run", action="store_true")
         p.add_argument("--overwrite", action="store_true")
     args = parser.parse_args()
-    project = load_project(args.config, trust_python=args.trust_python_style)
+    try:
+        project = load_project(args.config, trust_python=args.trust_python_style,
+                               inventory_only=args.command in ("scan", "list", "report", "init-config", "check-refs"))
+    except (ValueError, OSError, KeyError) as exc:
+        parser.error(str(exc))
     if args.command == "check-refs":
         result = check_references(project["root"])
         print(json.dumps(result, indent=2))

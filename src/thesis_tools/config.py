@@ -15,7 +15,7 @@ def load_mapping(path, *, python_style=False):
         raise ValueError(f"Expected mapping: {path}")
     return value
 
-def load_project(path, *, trust_python=False):
+def load_project(path, *, trust_python=False, inventory_only=False):
     path = Path(path).resolve()
     cfg = load_mapping(path)
     if cfg.get("schema_version") != 1:
@@ -27,8 +27,13 @@ def load_project(path, *, trust_python=False):
     output = (base / cfg["output"]["directory"]).resolve()
     if output == root or output.is_relative_to(root):
         raise ValueError("Generated output must be outside the thesis directory")
-    style = load_mapping(base / cfg["config"]["style"], python_style=trust_python)
-    definitions = load_mapping(base / cfg["config"]["figures"])
+    # Inventory commands do not render or execute Python style files.
+    style = {} if inventory_only else load_mapping(base / cfg["config"]["style"], python_style=trust_python)
+    figures_path = base / cfg["config"]["figures"]
+    if inventory_only and (not figures_path.exists() or not figures_path.read_text(encoding="utf-8").strip()):
+        definitions = {"schema_version": 1, "figures": {}}
+    else:
+        definitions = load_mapping(figures_path)
     if definitions.get("schema_version") != 1 or not isinstance(definitions.get("figures"), dict):
         raise ValueError("Invalid figures configuration")
     return {"root": root, "data": data, "output": output,
