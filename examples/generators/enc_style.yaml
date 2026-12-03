@@ -1,6 +1,8 @@
 # Merge these sections into integration/style.yaml.
 generators:
   enc_shaping:
+    figure:
+      figsize: [10, 7]
     axes:
       xlabel: Peaking time [ns]
       ylabel: ENC [e]

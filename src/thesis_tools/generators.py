@@ -2,7 +2,6 @@
 from pathlib import Path
 import runpy
 import sys
-from .config import merge
 
 
 def generator_paths(figure, project):

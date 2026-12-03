@@ -18,8 +18,5 @@ figures:
         tau_points: 300
         mark_tau_ns: 90
         enc1f_per_pf: 50
-    style:
-      figure:
-        figsize: [10, 7]
     legend:
-      title: "Shaping-dependent voltage-noise model — sensor M1UL1B2010092A2"
+      title: "Shaping-dependent voltage-noise model — sensor M1UL1B2010092A2; sensor size 62 x 42 mm, microcable 25.7 cm"

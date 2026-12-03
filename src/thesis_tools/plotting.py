@@ -16,6 +16,11 @@ def render(figure, project, *, overwrite=False, dry_run=False):
     if kind not in TYPES:
         raise ValueError(f"Unsupported plot type: {kind}")
     style = merge(project["style"], figure.get("style", {}))
+    if kind == "python":
+        profile_name = figure["generator"].get("style_profile", "")
+        profile = project["style"].get("generators", {}).get(profile_name, {})
+        style["figure"] = merge(merge(project["style"].get("figure", {}), profile.get("figure", {})),
+                                figure.get("style", {}).get("figure", {}))
     output = safe_output(project["output"], figure["output"])
     metadata = output.with_name(output.name + ".json")
     if (output.exists() or metadata.exists()) and not overwrite:
