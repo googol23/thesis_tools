@@ -5,7 +5,19 @@ import runpy
 import sys
 
 
+def input_kind(source):
+    kind = source.get("input_kind", "file")
+    if kind not in ("file", "directory"):
+        raise ValueError("Python source input_kind must be file or directory")
+    if kind == "directory":
+        pattern = source.get("input_glob", "**/*")
+        if not isinstance(pattern, str) or not pattern or Path(pattern).is_absolute() or ".." in Path(pattern).parts:
+            raise ValueError("Directory input_glob must be a relative glob")
+    return kind
+
+
 def extractor_paths(source, project):
+    input_kind(source)
     name = source.get("script")
     if not isinstance(name, str) or not name:
         raise ValueError("Python dataset source requires script")
@@ -28,7 +40,9 @@ def extract_dataset(path, source, project):
     if not project or not project.get("trust_extractors", False):
         raise ValueError("Python dataset source requires --trust-python-extractors")
     script, dependencies = extractor_paths(source, project)
-    for required in [path, script, *dependencies]:
+    if not (path.is_dir() if input_kind(source) == 'directory' else path.is_file()):
+        raise FileNotFoundError(path)
+    for required in [script, *dependencies]:
         if not required.is_file():
             raise FileNotFoundError(required)
     previous = sys.path[:]

@@ -14,6 +14,7 @@ class DatasetConfig:
     label: str | None = None
     axes: dict = field(default_factory=dict)
     options: dict = field(default_factory=dict)
+    statistics: bool = False
 
     @classmethod
     def from_mapping(cls, dataset, figure, style):
@@ -33,8 +34,11 @@ class DatasetConfig:
         label = dataset.get("label", options.get("label"))
         if label is not None:
             options["label"] = label
+        statistics = dataset.get("statistics", figure.get("statistics", False))
+        if not isinstance(statistics, bool) or (statistics and kind != "histogram_1d"):
+            raise ValueError("statistics must be boolean and is supported for histogram_1d")
         return cls(str(dataset.get("id", "")), kind, deepcopy(source), label,
-                   deepcopy(dataset.get("axes", {})), deepcopy(options))
+                   deepcopy(dataset.get("axes", {})), deepcopy(options), statistics)
 
     def artist_options(self):
         return deepcopy(self.options)

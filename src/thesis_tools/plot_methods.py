@@ -1,4 +1,5 @@
 """Reusable drawing methods accepting a resolved DatasetConfig."""
+import numpy as np
 from .histograms import draw_histogram_1d, draw_histogram_2d
 
 
@@ -16,7 +17,16 @@ def draw_errorbar(fig, ax, data, config):
 
 
 def draw_histogram(fig, ax, data, config):
-    return draw_histogram_1d(ax, data, config.artist_options())
+    options = config.artist_options()
+    if config.statistics:
+        if "edges" in data or "weights" in data:
+            raise ValueError("Sample statistics require unweighted raw histogram data")
+        x = data["x"]
+        n = len(x)
+        sigma = np.std(x, ddof=1) if n > 1 else 0.
+        prefix = config.label or config.id
+        options["label"] = f"{prefix}: N={n}, μ={np.mean(x):.3g}, σ={sigma:.3g}"
+    return draw_histogram_1d(ax, data, options)
 
 
 def draw_histogram2d(fig, ax, data, config):

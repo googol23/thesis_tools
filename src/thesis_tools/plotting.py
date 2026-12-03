@@ -1,5 +1,7 @@
 """Render scientific plots with isolated Matplotlib style contexts."""
 import matplotlib
+import numpy as np
+from dataclasses import replace
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from .config import merge, safe_output
@@ -42,6 +44,17 @@ def render(figure, project, *, overwrite=False, dry_run=False):
         raise ValueError("At least one dataset is required")
     configs = [DatasetConfig.from_mapping(ds, figure, style) for ds in datasets]
     loaded = [(cfg, validate_dataset(cfg.kind, load_dataset(cfg.source, project['data'], kind=cfg.kind, project=project))) for cfg in configs]
+    if figure.get("shared_histogram_bins", False):
+        if not loaded or any(cfg.kind != "histogram_1d" or "edges" in data for cfg, data in loaded):
+            raise ValueError("shared_histogram_bins requires raw 1D histogram datasets")
+        first = loaded[0][0].options
+        bins, limits = first.get("bins", 10), first.get("range")
+        for cfg, _ in loaded:
+            if not np.array_equal(cfg.options.get("bins", 10), bins) or not np.array_equal(cfg.options.get("range"), limits):
+                raise ValueError("Shared histogram bins require identical bins and range options")
+        edges = np.histogram_bin_edges(np.concatenate([data["x"] for _, data in loaded]),
+                                       bins=bins, range=limits)
+        loaded = [(replace(cfg, options={**cfg.options, "bins": edges}), data) for cfg, data in loaded]
     with plt.rc_context(style.get("rcParams", {})):
         fig, ax = plt.subplots(**style.get("figure", {}))
         try:

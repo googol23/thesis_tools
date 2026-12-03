@@ -1,0 +1,43 @@
+schema_version: 1
+figures:
+  images_chapter_02_IV_histograms_EOL_stats:
+    type: histogram_1d
+    original_image: images/chapter_02/IV_histograms_EOL_stats.png
+    output: images/chapter_02/IV_histograms_EOL_stats.pdf
+    axes:
+      xlabel: 'Current / sensor area [nA/mm$^2$]'
+      ylabel: Entries
+    legend:
+      title: Projected EOL
+    shared_histogram_bins: true
+    statistics: true
+    parameters:
+      bins: 20
+      histtype: step
+      density: false
+    source_defaults:
+      format: python
+      file: REPLACE_WITH_IV_ROOT
+      input_kind: directory
+      input_glob: '[0-9][0-9][0-9][0-9][0-9]/*_QCM_IV_Bulk_*.txt'
+      script: chapter_02/iv_histogram_eol.py
+      dependencies: [chapter_02/iv_helpers.py]
+      parameters:
+        tolerance: 1.0e-9
+    datasets:
+      - id: iv_hist_200
+        label: '200 V'
+        source: {parameters: {voltage: 200}}
+        style: {color: 'tab:blue'}
+      - id: iv_hist_250
+        label: '250 V'
+        source: {parameters: {voltage: 250}}
+        style: {color: 'tab:orange'}
+      - id: iv_hist_350
+        label: '350 V'
+        source: {parameters: {voltage: 350}}
+        style: {color: 'tab:green'}
+      - id: iv_hist_500
+        label: '500 V'
+        source: {parameters: {voltage: 500}}
+        style: {color: 'tab:red'}

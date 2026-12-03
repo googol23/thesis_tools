@@ -6,7 +6,7 @@ import yaml
 import json
 from .config import safe_output
 from .generators import generator_paths
-from .extractors import extractor_paths
+from .extractors import extractor_paths, input_kind
 from .dataset_config import DatasetConfig, PLOT_TYPES
 from .static_images import IMAGE_TYPES, image_paths
 
@@ -50,7 +50,9 @@ def classify(figure, project):
                     return "missing-data"
         except (KeyError, TypeError, ValueError, AttributeError):
             return "invalid-config"
-        if not (project["data"] / name).is_file():
+        path = project["data"] / name
+        directory = source.get("format") == "python" and input_kind(source) == "directory"
+        if not (path.is_dir() if directory else path.is_file()):
             return "missing-data"
     try:
         safe_output(project["output"], figure["output"])

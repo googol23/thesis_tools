@@ -6,7 +6,7 @@ import json
 import numpy
 import matplotlib
 from .generators import generator_paths
-from .extractors import extractor_paths
+from .extractors import extractor_paths, input_kind
 from .dataset_config import DatasetConfig
 from .config import merge
 from .static_images import IMAGE_TYPES, image_paths
@@ -20,6 +20,7 @@ def fingerprint(path):
 
 def manifest(figure, project, output):
     sources = []
+    directory_cache = {}
     if figure.get("type") in IMAGE_TYPES:
         source, _ = image_paths(figure, project)
         sources.append({"role": "original_image", "path": str(source), "sha256": fingerprint(source)})
@@ -33,8 +34,19 @@ def manifest(figure, project, output):
         cfg = DatasetConfig.from_mapping(ds, figure, merge(project["style"], figure.get("style", {})))
         source = cfg.source
         path = project["data"] / source["file"]
-        sources.append({"id": ds.get("id"), "source": source, "sha256": fingerprint(path),
-                        "origin": ds.get("origin", "unspecified")})
+        entry = {"id": ds.get("id"), "source": source, "origin": ds.get("origin", "unspecified")}
+        if source.get("format") == "python" and input_kind(source) == "directory":
+            pattern = source.get("input_glob", "**/*")
+            key = (path.resolve(), pattern)
+            if key not in directory_cache:
+                records = [{"path": str(p.relative_to(path)), "sha256": fingerprint(p)}
+                           for p in sorted(path.glob(pattern)) if p.is_file()]
+                directory_cache[key] = (records, sha256(json.dumps(records, sort_keys=True).encode()).hexdigest())
+            records, digest = directory_cache[key]
+            entry.update({"input_kind": "directory", "files": records, "sha256": digest})
+        else:
+            entry["sha256"] = fingerprint(path)
+        sources.append(entry)
         if source.get("format") == "python":
             script, deps = extractor_paths(source, project)
             sources.append({"role": "extractor", "id": ds.get("id"), "path": str(script), "sha256": fingerprint(script)})
