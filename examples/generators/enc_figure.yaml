@@ -7,7 +7,6 @@ figures:
     generator:
       script: chapter_02/enc_shaping.py
       dependencies: [chapter_02/enc_model.py]
-      style_profile: enc_shaping
       inputs:
         iv: REPLACE_WITH_SELECTED_IV_FILE.txt
       parameters:
@@ -18,5 +17,8 @@ figures:
         tau_points: 300
         mark_tau_ns: 90
         enc1f_per_pf: 50
+    axes:
+      xlim: [0.1, 1000000]
+      ylim: [1, 100000]
     legend:
       title: "Shaping-dependent voltage-noise model — sensor M1UL1B2010092A2; sensor size 62 x 42 mm, microcable 25.7 cm"

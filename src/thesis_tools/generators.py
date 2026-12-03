@@ -2,6 +2,8 @@
 from pathlib import Path
 import runpy
 import sys
+from copy import deepcopy
+from .config import merge
 
 
 def generator_paths(figure, project):
@@ -42,7 +44,10 @@ def draw_generator(fig, ax, figure, project, style):
         if not callable(entry):
             raise ValueError("Generator must define generate(fig, ax, *, inputs, parameters, style)")
         profile = spec.get("style_profile", "")
-        cosmetics = style.get("generators", {}).get(profile, {})
+        overrides = style.get("generators", {}).get(profile, {})
+        cosmetics = deepcopy(merge(style, overrides))
+        cosmetics["legend"] = merge(merge(style.get("legend", {}), overrides.get("legend", {})),
+                                    figure.get("legend", {}))
         entry(fig, ax, inputs=inputs, parameters=spec.get("parameters", {}), style=cosmetics)
     finally:
         sys.path[:] = previous

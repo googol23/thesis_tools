@@ -8,16 +8,24 @@ Only run trusted scripts: --trust-python-generators is required even for
 validate. This is arbitrary Python execution, not a sandbox.
 
 Implement generate(fig, ax, *, inputs, parameters, style). The engine owns
-figure creation, global rcParams, final axes and legend, export and provenance.
-Do not create a new figure, call style.use, save, close, or show in generators.
-Use the named style profile for artist cosmetics. Figure-level overrides
-remain possible. The function is called once per render or validation.
+figure creation, global rcParams, initial axes, export and provenance.
+Global style.yaml defaults and figure-level overrides are applied first.
+The generator receives a private copy of the merged style and can override
+artists, color cycles, axes, figure size and legend locally. A legend created
+by the generator is preserved; otherwise the engine creates one using the
+configured defaults. Use explicit artist kwargs or ax.set_prop_cycle for
+custom palettes; no dedicated YAML profile is required. Existing named
+profiles remain supported for compatibility. Do not create a new figure,
+save, close, or show in generators. Export settings remain engine-owned.
+The function is called once per render or validation.
 
 ## ENC example
 
 Copy examples/generators/chapter_02 into integration/generators/.
-Merge enc_style.yaml into integration/style.yaml and the single figure from
-enc_figure.yaml into your existing registry. Replace the IV filename with
+Optionally merge shared defaults from enc_style.yaml into integration/style.yaml.
+Merge the single figure from enc_figure.yaml into your existing registry.
+Remove any old enc_shaping style_profile reference; the custom palette is now
+in the generator itself. Replace the IV filename with
 the actual selected measurement. Confirm length and cable mapping against
 the original analysis. This single-sensor example reads the selected IV
 file directly, rather than rerunning the all-sensor collection; the original

@@ -16,9 +16,10 @@ def render(figure, project, *, overwrite=False, dry_run=False):
     if kind not in TYPES:
         raise ValueError(f"Unsupported plot type: {kind}")
     style = merge(project["style"], figure.get("style", {}))
+    profile = {}
     if kind == "python":
         profile_name = figure["generator"].get("style_profile", "")
-        profile = project["style"].get("generators", {}).get(profile_name, {})
+        profile = style.get("generators", {}).get(profile_name, {})
         style["figure"] = merge(merge(project["style"].get("figure", {}), profile.get("figure", {})),
                                 figure.get("style", {}).get("figure", {}))
     output = safe_output(project["output"], figure["output"])
@@ -35,6 +36,7 @@ def render(figure, project, *, overwrite=False, dry_run=False):
         fig, ax = plt.subplots(**style.get("figure", {}))
         try:
             if kind == "python":
+                ax.set(**merge(merge(style.get("axes", {}), profile.get("axes", {})), figure.get("axes", {})))
                 draw_generator(fig, ax, figure, project, style)
             for ds, data in loaded:
                 options = merge(style.get("plot_types", {}).get(kind, {}), figure.get("parameters", {}))
@@ -58,17 +60,18 @@ def render(figure, project, *, overwrite=False, dry_run=False):
                     options.pop("label", None)
                     image = ax.imshow(data["values"], **options)
                     fig.colorbar(image, ax=ax)
-            axes = style.get("generators", {}).get(figure.get("generator", {}).get("style_profile", ""), {}).get("axes", {}).copy() if kind == "python" else {}
-            for ds, _ in loaded:
-                for key, value in ds.get("axes", {}).items():
-                    if key not in ("xlabel", "ylabel"):
-                        raise ValueError("Dataset axes supports xlabel and ylabel only")
-                    if key in axes and axes[key] != value and key not in figure.get("axes", {}):
-                        raise ValueError(f"Conflicting dataset {key}; specify figure axes")
-                    axes[key] = value
-            ax.set(**merge(axes, figure.get("axes", {})))
-            if ax.get_legend_handles_labels()[0]:
-                legend = style.get("generators", {}).get(figure.get("generator", {}).get("style_profile", ""), {}).get("legend", {}) if kind == "python" else {}
+            if kind != "python":
+                axes = {}
+                for ds, _ in loaded:
+                    for key, value in ds.get("axes", {}).items():
+                        if key not in ("xlabel", "ylabel"):
+                            raise ValueError("Dataset axes supports xlabel and ylabel only")
+                        if key in axes and axes[key] != value and key not in figure.get("axes", {}):
+                            raise ValueError(f"Conflicting dataset {key}; specify figure axes")
+                        axes[key] = value
+                ax.set(**merge(axes, figure.get("axes", {})))
+            if ax.get_legend() is None and ax.get_legend_handles_labels()[0]:
+                legend = merge(style.get("legend", {}), profile.get("legend", {})) if kind == "python" else {}
                 ax.legend(**merge(legend, figure.get("legend", {})))
             if not dry_run:
                 output.parent.mkdir(parents=True, exist_ok=True)
