@@ -16,6 +16,11 @@ plot_types:
     histtype: step
   histogram_2d:
     cmap: viridis
+  scatter:
+    marker: o
+    s: 20
+    linewidths: 0.8
+    alpha: 0.9
   heatmap:
     cmap: viridis
 export:

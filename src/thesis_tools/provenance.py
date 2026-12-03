@@ -6,6 +6,7 @@ import json
 import numpy
 import matplotlib
 from .generators import generator_paths
+from .extractors import extractor_paths
 from .static_images import IMAGE_TYPES, image_paths
 
 def fingerprint(path):
@@ -31,6 +32,10 @@ def manifest(figure, project, output):
         path = project["data"] / source["file"]
         sources.append({"id": ds.get("id"), "source": source, "sha256": fingerprint(path),
                         "origin": ds.get("origin", "unspecified")})
+        if source.get("format") == "python":
+            script, deps = extractor_paths(source, project)
+            sources.append({"role": "extractor", "id": ds.get("id"), "path": str(script), "sha256": fingerprint(script)})
+            sources.extend({"role": "extractor_dependency", "id": ds.get("id"), "path": str(dep), "sha256": fingerprint(dep)} for dep in deps)
     return {"schema_version": 1, "figure": figure, "global_style": project["style"],
             "sources": sources, "output": output.name,
             "output_sha256": fingerprint(output),

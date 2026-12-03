@@ -39,7 +39,7 @@ def render(figure, project, *, overwrite=False, dry_run=False):
         raise ValueError("Python generators use generator.inputs instead of datasets")
     if kind != "python" and not datasets:
         raise ValueError("At least one dataset is required")
-    loaded = [(ds, validate_dataset(kind, load_dataset(ds["source"], project["data"], kind=kind))) for ds in datasets]
+    loaded = [(ds, validate_dataset(kind, load_dataset(ds["source"], project["data"], kind=kind, project=project))) for ds in datasets]
     with plt.rc_context(style.get("rcParams", {})):
         fig, ax = plt.subplots(**style.get("figure", {}))
         try:
@@ -79,7 +79,7 @@ def render(figure, project, *, overwrite=False, dry_run=False):
                         axes[key] = value
                 ax.set(**merge(axes, figure.get("axes", {})))
             if ax.get_legend() is None and ax.get_legend_handles_labels()[0]:
-                legend = merge(style.get("legend", {}), profile.get("legend", {})) if kind == "python" else {}
+                legend = merge(style.get("legend", {}), profile.get("legend", {})) if kind == "python" else style.get("legend", {})
                 ax.legend(**merge(legend, figure.get("legend", {})))
             if not dry_run:
                 output.parent.mkdir(parents=True, exist_ok=True)

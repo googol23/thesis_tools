@@ -162,3 +162,5 @@ See [histogram templates](docs/histograms.md) for ROOT TH1/TH2 and ASCII bin-tab
 Complex custom plots can use trusted Python generators; see [generator interface and ENC example](docs/generators.md).
 
 Diagrams and photographs can be copied unchanged or optionally resized to a target print resolution. See [static image processing](docs/static-images.md).
+
+Python dataset extractors can transform raw measurement files into numerical arrays for standard plot templates. See [dataset extraction](docs/extractors.md).

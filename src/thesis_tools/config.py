@@ -15,7 +15,7 @@ def load_mapping(path, *, python_style=False):
         raise ValueError(f"Expected mapping: {path}")
     return value
 
-def load_project(path, *, trust_python=False, inventory_only=False, trust_generators=False):
+def load_project(path, *, trust_python=False, inventory_only=False, trust_generators=False, trust_extractors=False):
     path = Path(path).resolve()
     cfg = load_mapping(path)
     if cfg.get("schema_version") != 1:
@@ -39,7 +39,9 @@ def load_project(path, *, trust_python=False, inventory_only=False, trust_genera
     return {"root": root, "data": data, "output": output,
             "project": project, "style": style, "figures": definitions["figures"],
             "generators": (base / cfg.get("generators", {}).get("root", "generators")).resolve(),
-            "trust_generators": trust_generators}
+            "trust_generators": trust_generators,
+            "extractors": (base / cfg.get("extractors", {}).get("root", "extractors")).resolve(),
+            "trust_extractors": trust_extractors}
 
 def merge(base, override):
     result = dict(base)

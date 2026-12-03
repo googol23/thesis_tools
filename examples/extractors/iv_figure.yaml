@@ -1,0 +1,34 @@
+schema_version: 1
+figures:
+  images_chapter_02_IV_grades_depV:
+    type: scatter
+    original_image: images/chapter_02/IV_grades_depV.png
+    output: images/chapter_02/IV_grades_depV.pdf
+    axes:
+      xlabel: Voltage [V]
+      ylabel: Leakage current [A]
+    datasets:
+      - id: iv_1
+        label: Measurement 1
+        source:
+          format: python
+          script: iv_leakage.py
+          file: REPLACE_IV_1.txt
+      - id: iv_2
+        label: Measurement 2
+        source:
+          format: python
+          script: iv_leakage.py
+          file: REPLACE_IV_2.txt
+      - id: iv_3
+        label: Measurement 3
+        source:
+          format: python
+          script: iv_leakage.py
+          file: REPLACE_IV_3.txt
+      - id: iv_4
+        label: Measurement 4
+        source:
+          format: python
+          script: iv_leakage.py
+          file: REPLACE_IV_4.txt
