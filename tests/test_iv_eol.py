@@ -1,13 +1,48 @@
 import json
+import sys
 from pathlib import Path
+from types import ModuleType
+
 import numpy as np
 import pytest
 import yaml
+
 from thesis_tools.data import load_dataset
 from thesis_tools.plotting import render
 from thesis_tools.registry import classify
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples/extractors"
+
+
+@pytest.fixture
+def mock_db(monkeypatch):
+    connections = []
+    db = ModuleType("sts_db_api.db_api")
+    package = ModuleType("sts_db_api")
+    package.__path__ = []
+    monkeypatch.setitem(sys.modules, "sts_db_api", package)
+    monkeypatch.setitem(sys.modules, "sts_db_api.db_api", db)
+    inventory = {"L1": ["MODT0012", "MODT0021", "MODT0031", "MODT0041"],
+                 "L2": ["MODT0051"], "EMPTY": []}
+    sensors = {"MODT0012": "10000", "MODT0021": "10001",
+               "MODT0031": "10002", "MODT0041": "10003", "MODT0051": "10001"}
+
+    class Connection:
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+    setattr(db, "get_conn", lambda: connections.append(Connection()) or connections[-1])
+    setattr(db, "list_ladder_names", lambda conn: list(inventory))
+    def latest_modules(ladder, conn):
+        if not inventory[ladder]:
+            raise ValueError(f"No modules found for ladder {ladder}.")
+        return inventory[ladder]
+
+    setattr(db, "get_latest_modules_for_ladder", latest_modules)
+    setattr(db, "get_module_sensor", lambda module, conn: sensors.get(module))
+    return db, connections
 
 
 def make_iv(root, sensor, day, voltage, current):
@@ -17,13 +52,14 @@ def make_iv(root, sensor, day, voltage, current):
         f"V X T X I\n150 0 20 0 9e-6\n{voltage} 0 20 0 {current}\n")
 
 
-def test_eol_overlay(tmp_path, monkeypatch):
+def test_eol_overlay(tmp_path, monkeypatch, mock_db):
     from matplotlib.figure import Figure
     root = tmp_path / "iv"
     root.mkdir()
     for i, voltage in enumerate((200, 250, 350, 500)):
         make_iv(root, f"1000{i}", "240101", voltage, 62e-9)
     make_iv(root, "10000", "240102", 200, 124e-9)
+    make_iv(root, "99999", "240102", 200, 999e-9)  # unrelated sensor
     project = {"data": tmp_path, "extractors": EXAMPLES, "output": tmp_path / "out",
                "style": {}, "trust_extractors": True}
     figure = next(iter(yaml.safe_load((EXAMPLES / "iv_eol_figure.yaml").read_text())["figures"].values()))
@@ -44,11 +80,61 @@ def test_eol_overlay(tmp_path, monkeypatch):
     output = render(figure, project)
     record = json.loads(output.with_name(output.name+".json").read_text())
     directories = [s for s in record["sources"] if s.get("input_kind") == "directory"]
-    assert len(directories) == 4 and all(len(s["files"]) == 5 for s in directories)
+    assert len(directories) == 4 and all(len(s["files"]) == 6 for s in directories)
+    assert all(conn.closed for conn in mock_db[1])
 
 
-def test_empty_voltage(tmp_path):
+def test_empty_voltage(tmp_path, mock_db):
     source = {"format": "python", "file": ".", "input_kind": "directory",
               "script": "chapter_02/iv_histogram_eol.py", "parameters": {"voltage": 500}}
+    with pytest.warns(UserWarning, match="IV directory does not exist"), pytest.raises(ValueError, match="No valid IV"):
+        load_dataset(source, tmp_path, project={"extractors": EXAMPLES, "trust_extractors": True})
+    assert mock_db[1][0].closed
+
+
+def test_latest_modules_and_files_only(tmp_path, mock_db):
+    db, connections = mock_db
+    setattr(db, "get_latest_modules_for_ladder", lambda ladder, conn: (
+        ["MODT0012"] if ladder == "L1" else []))
+    def sensor_for_latest(module, conn):
+        assert module == "MODT0012"  # never inspect a superseded revision
+        return "10000"
+
+    setattr(db, "get_module_sensor", sensor_for_latest)
+    root = tmp_path / "iv"
+    root.mkdir()
+    make_iv(root, "10000", "240101", 200, 62e-9)
+    make_iv(root, "10000", "240102", 250, 124e-9)
+    make_iv(root, "10001", "240103", 200, 62e-9)
+    source = {"format": "python", "file": "iv", "input_kind": "directory",
+              "script": "chapter_02/iv_histogram_eol.py", "parameters": {"voltage": 250}}
+    result = load_dataset(source, tmp_path, project={"extractors": EXAMPLES, "trust_extractors": True})
+    np.testing.assert_allclose(result["x"], [2 / 22])
+    source["parameters"]["voltage"] = 200
     with pytest.raises(ValueError, match="No valid IV"):
         load_dataset(source, tmp_path, project={"extractors": EXAMPLES, "trust_extractors": True})
+    make_iv(root, "10000", "240103", 300, 62e-9)
+    source["parameters"]["voltage"] = 250
+    with pytest.warns(UserWarning, match="Unsupported final voltage"), pytest.raises(ValueError, match="No valid IV"):
+        load_dataset(source, tmp_path, project={"extractors": EXAMPLES, "trust_extractors": True})
+    assert all(conn.closed for conn in connections)
+
+
+def test_missing_sensor_and_db_error(tmp_path, mock_db):
+    db, connections = mock_db
+    setattr(db, "get_module_sensor", lambda module, conn: None)
+    root = tmp_path / "iv"
+    root.mkdir()
+    with pytest.warns(UserWarning, match="no associated sensor"), pytest.raises(ValueError, match="No valid sensors"):
+        load_dataset({"format": "python", "file": "iv", "input_kind": "directory",
+                      "script": "chapter_02/iv_histogram_eol.py",
+                      "parameters": {"voltage": 200}}, tmp_path,
+                     project={"extractors": EXAMPLES, "trust_extractors": True})
+    assert connections[-1].closed
+    setattr(db, "list_ladder_names", lambda conn: (_ for _ in ()).throw(RuntimeError("DB unavailable")))
+    with pytest.raises(RuntimeError, match="DB unavailable"):
+        load_dataset({"format": "python", "file": "iv", "input_kind": "directory",
+                      "script": "chapter_02/iv_histogram_eol.py",
+                      "parameters": {"voltage": 200}}, tmp_path,
+                     project={"extractors": EXAMPLES, "trust_extractors": True})
+    assert connections[-1].closed

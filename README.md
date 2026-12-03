@@ -39,6 +39,22 @@ For optional CERN ROOT histogram object support through Uproot:
 python -m pip install -e ".[test,root]"
 ```
 
+For IV histograms backed by the STS database, install the optional PostgreSQL
+client and make the sibling `sts_db_api` source package importable:
+
+```bash
+python -m pip install -e ".[db]"
+export PYTHONPATH="/absolute/path/to/sts_tools${PYTHONPATH:+:$PYTHONPATH}"
+python -c "from sts_db_api.db_api import get_conn; print('STS DB API available')"
+```
+
+The `sts_db_api` workspace currently has no Python distribution metadata, so
+`[db]` installs the DB driver but **cannot install the sibling package**.
+Set `PYTHONPATH` to the directory containing `sts_db_api` (on PowerShell, use
+`$env:PYTHONPATH = 'C:\path\to\sts_tools'`). Configure its read-only DB
+credentials as described in `sts_db_api/README.md`; no database access is
+needed for ordinary plots. See [IV histogram overlays](docs/iv-histograms.md).
+
 ### 3. Verify the installation
 
 ```bash
