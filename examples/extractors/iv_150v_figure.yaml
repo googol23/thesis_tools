@@ -1,0 +1,30 @@
+schema_version: 1
+figures:
+  images_chapter_02_IV_normalized_150V:
+    type: histogram_1d
+    original_image: images/chapter_02/IV_normalized_150V.png
+    output: images/chapter_02/IV_normalized_150V.png
+    axes:
+      xlabel: 'Current / Sensor area [nA/mm$^2$]'
+      ylabel: Entries
+    parameters:
+      bins: 30
+      histtype: step
+    statistics: true
+    label_template: '{label}: N={entries:.0f}, μ={mean:.2f} nA/mm$^2$, σ={sigma:.2f} nA/mm$^2$'
+    source_defaults:
+      format: python
+      file: REPLACE_WITH_IV_ROOT
+      input_kind: directory
+      input_glob: '[0-9][0-9][0-9][0-9][0-9]/*_QCM_IV_Bulk_*.txt'
+      script: chapter_02/iv_histogram_eol.py
+      dependencies: [chapter_02/iv_helpers.py]
+      parameters:
+        measurement: at_voltage
+        voltage: 150
+        tolerance: 1.0e-9
+    datasets:
+      - id: iv_150v_all_modules
+        label: 150 V
+        source: {}
+        style: {color: 'tab:blue'}

@@ -66,10 +66,18 @@ def latest_sensor_ids(metadata=None):
         conn.close()
 
 
-def collect_values(root, tolerance=1e-9, *, metadata=None):
+def collect_values(root, tolerance=1e-9, *, metadata=None, measurement='final', voltage=None):
     if not np.isfinite(tolerance) or not 0 <= tolerance < 25:
         raise ValueError("Voltage tolerance must be finite and in [0, 25) V")
-    groups = {v: [] for v in TARGET_VOLTAGES}
+    if measurement == "final":
+        targets = TARGET_VOLTAGES
+    elif measurement == "at_voltage":
+        if voltage is None or not np.isfinite(voltage) or voltage < 0:
+            raise ValueError("at_voltage requires a finite nonnegative voltage")
+        targets = (float(voltage),)
+    else:
+        raise ValueError("measurement must be final or at_voltage")
+    groups = {v: [] for v in targets}
     rejected, consumed = [], []
     for sensor in latest_sensor_ids(metadata):
         folder = root / sensor
@@ -88,21 +96,30 @@ def collect_values(root, tolerance=1e-9, *, metadata=None):
             table = np.loadtxt(BytesIO(payload), skiprows=1, ndmin=2)
             if not len(table) or table.shape[1] < 5:
                 raise ValueError("Expected at least five columns")
-            voltage, current = table[-1, [0, 4]]
-            if not np.isfinite([voltage, current]).all():
-                raise ValueError("Nonfinite final voltage/current")
-            target = next((v for v in TARGET_VOLTAGES
-                           if np.isclose(voltage, v, rtol=0, atol=tolerance)), None)
+            if measurement == "at_voltage":
+                matches = np.flatnonzero(np.isclose(table[:, 0], targets[0], rtol=0, atol=tolerance))
+                if not len(matches):
+                    raise ValueError(f"No measurement at {targets[0]:g} V")
+                row = int(matches[-1])
+            else:
+                row = len(table) - 1
+            measured_voltage, current = table[row, [0, 4]]
+            if not np.isfinite([measured_voltage, current]).all():
+                raise ValueError("Nonfinite selected voltage/current")
+            target = next((v for v in targets
+                           if np.isclose(measured_voltage, v, rtol=0, atol=tolerance)), None)
             if target is None:
-                raise ValueError(f"Unsupported final voltage {voltage:g}")
+                raise ValueError(f"Unsupported final voltage {measured_voltage:g}")
             length = SENSOR_SIZE_Y[int(folder.name[-1])]
             groups[target].append(1e9 * current / (62 * length))
             consumed.append({"sensor": sensor, "path": str(path.resolve()),
-                             "sha256": digest, "voltage": target})
+                             "sha256": digest, "voltage": target,
+                             "measured_voltage": float(measured_voltage), "row_index": row})
         except (OSError, ValueError, KeyError) as exc:
             rejected.append({"sensor": sensor, "path": str(path), "reason": str(exc)})
             warnings.warn(f"Skipping {path}: {exc}")
     if metadata is not None:
         metadata.update({"consumed_files": consumed, "rejected_measurements": rejected,
-                         "entries_by_voltage": {str(int(v)): len(x) for v, x in groups.items()}})
+                         "entries_by_voltage": {f"{v:g}": len(x) for v, x in groups.items()},
+                         "measurement": measurement})
     return groups

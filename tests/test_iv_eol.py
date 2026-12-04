@@ -150,3 +150,31 @@ def test_missing_sensor_and_db_error(tmp_path, mock_db):
                       "parameters": {"voltage": 200}}, tmp_path,
                      project={"extractors": EXAMPLES, "trust_extractors": True})
     assert connections[-1].closed
+
+
+def test_iv_at_voltage(tmp_path, mock_db):
+    root = tmp_path / "iv"
+    root.mkdir()
+    for i, voltage in enumerate((200, 250, 350, 500)):
+        make_iv(root, f"1000{i}", "240101", voltage, 62e-9)
+    make_iv(root, "99999", "240101", 200, 99e-6)
+    # Latest matching row is used; final voltage need not be an EOL target.
+    (root / "10000" / "10000_QCM_IV_Bulk_240102_12-00-00.txt").write_text(
+        "V X T X I\n150 0 20 0 1e-6\n150 0 20 0 2e-6\n180 0 20 0 99e-6\n")
+    project = {"data": tmp_path, "extractors": EXAMPLES, "output": tmp_path / "out",
+               "style": {}, "trust_extractors": True}
+    figure = next(iter(yaml.safe_load((EXAMPLES / "iv_150v_figure.yaml").read_text())["figures"].values()))
+    figure["source_defaults"]["file"] = "iv"
+    assert classify(figure, project) == "configured"
+    output = render(figure, project)
+    record = json.loads(output.with_name(output.name + ".json").read_text())
+    shared = next(iter(record["extraction_metadata"]["shared"].values()))
+    assert shared["entries_by_voltage"] == {"150": 4}
+    assert shared["measurement"] == "at_voltage"
+    assert shared["consumed_files"][0]["row_index"] == 1
+    assert shared["consumed_files"][0]["measured_voltage"] == 150
+    stats = record["extraction_metadata"]["datasets"][0]["values"]
+    expected = [2000/(62*22), 9000/(62*22), 9000/(62*42), 9000/(62*62)]
+    assert stats["mean"] == pytest.approx(np.mean(expected))
+    assert stats["sigma"] == pytest.approx(np.std(expected, ddof=1))
+    assert len(mock_db[1]) == 1 and mock_db[1][0].closed
