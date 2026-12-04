@@ -63,3 +63,8 @@ row; it does not round unsupported voltages or fall back to older files.
 Projected EOL eligibility checks the final-row temperature and geometry,
 not the full numerical projection. The report does not modify database
 records or measurement files. Existing report files require --overwrite.
+
+The terminal summary also includes a table of unsupported final voltages
+with sensor UID, all associated latest module names and 150 V row availability.
+The JSON summary preserves the voltage-frequency counts and adds
+unsupported_final_voltage_details, including ladder names and selected file.

@@ -98,6 +98,13 @@ def build_report(root, tolerance=1e-9):
         "projected_eol_counts_by_voltage": {f"{v:g}": sum(r["eligible_projected_eol"] and r["eol_voltage_v"] == v for r in rows) for v in TARGET_VOLTAGES},
         "unsupported_final_voltages": dict(sorted(Counter(
             f"{r['final_voltage_v']:g}" for r in rows if r["status"] == "unsupported_final_voltage").items())),
+        "unsupported_final_voltage_details": [
+            {"sensor_uid": r["sensor"], "module_names": r["modules"].split(";"),
+             "ladder_names": r["ladders"].split(";"),
+             "final_voltage_v": r["final_voltage_v"],
+             "has_150v": r["has_150v"], "file": r["file"]}
+            for r in rows if r["status"] == "unsupported_final_voltage"
+        ],
     }
     return {"schema_version": 1, "iv_root": str(root), "tolerance_v": tolerance,
             "summary": summary, "module_sensor_associations": associations,
@@ -128,7 +135,19 @@ def main():
             writer.writerows(report["sensors"])
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
-    print(json.dumps(report["summary"], indent=2))
+    summary = report["summary"]
+    details = summary["unsupported_final_voltage_details"]
+    print(json.dumps({k: v for k, v in summary.items()
+                      if k != "unsupported_final_voltage_details"}, indent=2))
+    print(f"\nUnsupported final voltages ({len(details)} sensors):")
+    if details:
+        print(f"{'Sensor UID':<12} {'Final [V]':>12}  {'150 V row':<9}  Module name(s)")
+        for item in details:
+            modules = ", ".join(item["module_names"])
+            has_150 = "yes" if item["has_150v"] else "no"
+            print(f"{item['sensor_uid']:<12} {item['final_voltage_v']:>12g}  {has_150:<9}  {modules}")
+    else:
+        print("None")
     print(f"JSON: {json_path}")
     print(f"CSV:  {csv_path}")
     return 0

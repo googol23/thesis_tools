@@ -246,7 +246,7 @@ def test_projection_configuration_is_editable(tmp_path, mock_db):
         load_dataset(source, tmp_path, project=project)
 
 
-def test_iv_availability_report(tmp_path, mock_db, monkeypatch):
+def test_iv_availability_report(tmp_path, mock_db, monkeypatch, capsys):
     from thesis_tools.script_loader import script_namespace
     root = tmp_path / "iv"
     root.mkdir()
@@ -267,6 +267,12 @@ def test_iv_availability_report(tmp_path, mock_db, monkeypatch):
         assert summary["status_counts"] == {"missing_directory": 1, "missing_file": 1,
                                              "unsupported_final_voltage": 1, "valid_eol": 1}
         assert summary["unsupported_final_voltages"] == {"499": 1}
+        details = summary["unsupported_final_voltage_details"]
+        assert len(details) == 1
+        assert details[0]["sensor_uid"] == "10000"
+        assert details[0]["module_names"] == ["MODT0012"]
+        assert details[0]["final_voltage_v"] == 499
+        assert details[0]["has_150v"] is True
         assert report["sensors"][0]["final_voltage_v"] == 499
         assert report["sensors"][0]["eligible_150v"]
         assert len(mock_db[1]) == 1 and mock_db[1][0].closed
@@ -274,6 +280,9 @@ def test_iv_availability_report(tmp_path, mock_db, monkeypatch):
         monkeypatch.setattr(sys, "argv", [str(script), "--iv-root", str(root),
                                          "--output-dir", str(output)])
         assert ns["main"]() == 0
+        terminal = capsys.readouterr().out
+        line = next(line for line in terminal.splitlines() if line.startswith("10000 "))
+        assert "499" in line and "MODT0012" in line
         assert (output / "iv_sensors.csv").is_file()
         assert json.loads((output / "iv_report.json").read_text())["summary"] == summary
         with pytest.raises(SystemExit):
