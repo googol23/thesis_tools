@@ -29,3 +29,25 @@ Each dataset is extracted independently (no caching).
 ## Dynamic labels and extraction context
 
 Python extractors may accept an optional context keyword. Use context.get_or_compute(key, factory) for per-render caching and context.record_metadata(name, value) for JSON-compatible dataset metadata. Legacy extractors remain supported. Use an explicit label_template (e.g. 'ENC={enc90:.0f} e') to format scalar metadata into a label. Ordinary labels, including LaTeX braces, are untouched. Missing metadata fails explicitly. The ENC extractor caches the IV baseline and records the calculated ENC at the configured reference time. The metadata name enc90 is retained for the default 90 ns use case; mark_tau_ns records the actual reference time.
+
+
+## Regular axis tick intervals
+
+For channel plots, configure the figure axes:
+
+```yaml
+axes:
+  xlabel: Channel number
+  xlim: [0, 1024]
+  x_major_step: 128
+```
+
+The shared axis utility uses Matplotlib MultipleLocator, anchored at zero.
+Both x_major_step and y_major_step are optional positive finite numbers,
+valid for linear axes only. They are incompatible with explicit xticks or
+yticks on the same axis. Explicit axis limits are preserved; the interval
+does not change data, select channels, or rebin histograms. Use xlim to
+include zero and the desired final channel boundary. Standard plots apply
+these settings after drawing; Python generators receive them before drawing
+and can deliberately override them. Unspecified intervals preserve existing
+Matplotlib tick behavior.

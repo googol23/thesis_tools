@@ -5,6 +5,7 @@ from dataclasses import replace
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from .config import merge, safe_output
+from .axes import configure_axes
 from .data import load_dataset
 from .extraction_context import ExtractionContext
 from .static_images import IMAGE_TYPES, prepare_image
@@ -75,7 +76,7 @@ def render(figure, project, *, overwrite=False, dry_run=False):
         fig, ax = plt.subplots(**style.get("figure", {}))
         try:
             if kind == "python":
-                ax.set(**merge(merge(style.get("axes", {}), profile.get("axes", {})), figure.get("axes", {})))
+                configure_axes(ax, merge(merge(style.get("axes", {}), profile.get("axes", {})), figure.get("axes", {})))
                 draw_generator(fig, ax, figure, project, style)
             for cfg, data in loaded:
                 draw_dataset(fig, ax, data, cfg)
@@ -88,7 +89,7 @@ def render(figure, project, *, overwrite=False, dry_run=False):
                         if key in axes and axes[key] != value and key not in figure.get("axes", {}):
                             raise ValueError(f"Conflicting dataset {key}; specify figure axes")
                         axes[key] = value
-                ax.set(**merge(axes, figure.get("axes", {})))
+                configure_axes(ax, merge(axes, figure.get("axes", {})))
             if ax.get_legend() is None and ax.get_legend_handles_labels()[0]:
                 legend = merge(style.get("legend", {}), profile.get("legend", {})) if kind == "python" else style.get("legend", {})
                 ax.legend(**merge(legend, figure.get("legend", {})))
