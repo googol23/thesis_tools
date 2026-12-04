@@ -2,8 +2,7 @@
 from pathlib import Path
 from copy import deepcopy
 import inspect
-import runpy
-import sys
+from .script_loader import resolve_dependencies, script_namespace
 
 
 def input_kind(source):
@@ -29,9 +28,7 @@ def extractor_paths(source, project):
     deps = source.get("dependencies", [])
     if not isinstance(deps, list) or any(not isinstance(v, str) for v in deps):
         raise ValueError("Extractor dependencies must be a list of paths")
-    dependencies = [(root / v).resolve() for v in deps]
-    if any(not p.is_relative_to(root) for p in dependencies):
-        raise ValueError("Extractor dependency escapes extractors root")
+    dependencies = resolve_dependencies(root, deps, project)
     if not isinstance(source.get("parameters", {}), dict):
         raise ValueError("Extractor parameters must be a mapping")
     return script, dependencies
@@ -46,10 +43,8 @@ def extract_dataset(path, source, project, *, context=None):
     for required in [script, *dependencies]:
         if not required.is_file():
             raise FileNotFoundError(required)
-    previous = sys.path[:]
-    try:
-        sys.path.insert(0, str(script.parent))
-        entry = runpy.run_path(str(script)).get("extract")
+    with script_namespace(script, project, dependencies) as namespace:
+        entry = namespace.get("extract")
         if not callable(entry):
             raise ValueError("Extractor must define extract(path, *, parameters)")
         kwargs = {"parameters": deepcopy(source.get("parameters", {}))}
@@ -57,5 +52,3 @@ def extract_dataset(path, source, project, *, context=None):
         if param is not None and param.kind in (inspect.Parameter.KEYWORD_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD):
             kwargs["context"] = context
         return entry(path, **kwargs)
-    finally:
-        sys.path[:] = previous

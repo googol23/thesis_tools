@@ -41,7 +41,8 @@ def load_project(path, *, trust_python=False, inventory_only=False, trust_genera
             "generators": (base / cfg.get("generators", {}).get("root", "generators")).resolve(),
             "trust_generators": trust_generators,
             "extractors": (base / cfg.get("extractors", {}).get("root", "extractors")).resolve(),
-            "trust_extractors": trust_extractors}
+            "trust_extractors": trust_extractors,
+            "library": (base / cfg["library"]["root"]).resolve() if "library" in cfg else None}
 
 def merge(base, override):
     result = dict(base)

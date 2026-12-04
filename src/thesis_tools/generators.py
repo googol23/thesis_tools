@@ -1,7 +1,6 @@
 """Trusted Python figure generators. Not a sandbox."""
 from pathlib import Path
-import runpy
-import sys
+from .script_loader import resolve_dependencies, script_namespace
 from copy import deepcopy
 from .config import merge
 
@@ -21,9 +20,7 @@ def generator_paths(figure, project):
     dependencies = spec.get("dependencies", [])
     if not isinstance(dependencies, list) or any(not isinstance(v, str) for v in dependencies):
         raise ValueError("Generator dependencies must be a list of paths")
-    deps = [(root / value).resolve() for value in dependencies]
-    if any(not p.is_relative_to(root) for p in deps):
-        raise ValueError("Generator dependency escapes generators root")
+    deps = resolve_dependencies(root, dependencies, project)
     return script, paths, deps
 
 
@@ -36,10 +33,7 @@ def draw_generator(fig, ax, figure, project, style):
             raise FileNotFoundError(path)
     spec = figure["generator"]
     # Allow sibling helper modules; restore search path even on failure.
-    previous = sys.path[:]
-    try:
-        sys.path.insert(0, str(script.parent))
-        namespace = runpy.run_path(str(script))
+    with script_namespace(script, project, dependencies) as namespace:
         entry = namespace.get("generate")
         if not callable(entry):
             raise ValueError("Generator must define generate(fig, ax, *, inputs, parameters, style)")
@@ -49,5 +43,3 @@ def draw_generator(fig, ax, figure, project, style):
         cosmetics["legend"] = merge(merge(style.get("legend", {}), overrides.get("legend", {})),
                                     figure.get("legend", {}))
         entry(fig, ax, inputs=inputs, parameters=spec.get("parameters", {}), style=cosmetics)
-    finally:
-        sys.path[:] = previous
