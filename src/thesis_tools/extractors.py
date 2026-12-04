@@ -1,6 +1,7 @@
 """Trusted Python dataset extraction, independent of plot rendering."""
 from pathlib import Path
 from copy import deepcopy
+import inspect
 import runpy
 import sys
 
@@ -36,7 +37,7 @@ def extractor_paths(source, project):
     return script, dependencies
 
 
-def extract_dataset(path, source, project):
+def extract_dataset(path, source, project, *, context=None):
     if not project or not project.get("trust_extractors", False):
         raise ValueError("Python dataset source requires --trust-python-extractors")
     script, dependencies = extractor_paths(source, project)
@@ -51,6 +52,10 @@ def extract_dataset(path, source, project):
         entry = runpy.run_path(str(script)).get("extract")
         if not callable(entry):
             raise ValueError("Extractor must define extract(path, *, parameters)")
-        return entry(path, parameters=deepcopy(source.get("parameters", {})))
+        kwargs = {"parameters": deepcopy(source.get("parameters", {}))}
+        param = inspect.signature(entry).parameters.get("context")
+        if param is not None and param.kind in (inspect.Parameter.KEYWORD_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD):
+            kwargs["context"] = context
+        return entry(path, **kwargs)
     finally:
         sys.path[:] = previous

@@ -1,5 +1,7 @@
 """Selection and area normalization for STS IV measurements."""
 import re
+from hashlib import sha256
+from io import BytesIO
 import warnings
 from datetime import datetime
 
@@ -24,7 +26,7 @@ def latest_file(folder):
     return max(candidates)[1] if candidates else None
 
 
-def latest_sensor_ids():
+def latest_sensor_ids(metadata=None):
     """Resolve sensors belonging to the latest revision of assembled modules."""
     from sts_db_api.db_api import (
         get_conn,
@@ -36,6 +38,7 @@ def latest_sensor_ids():
     conn = get_conn()
     try:
         sensors = set()
+        associations = []
         for ladder in list_ladder_names(conn):
             try:
                 modules = get_latest_modules_for_ladder(ladder, conn=conn)
@@ -45,6 +48,8 @@ def latest_sensor_ids():
                 continue
             for module in modules:
                 sensor = get_module_sensor(module, conn=conn)
+                associations.append({"ladder": str(ladder), "module": str(module),
+                                     "sensor": None if sensor is None else str(sensor)})
                 if sensor is None:
                     warnings.warn(f"Skipping {module}: no associated sensor")
                 elif not re.fullmatch(r"\d{5}", str(sensor)):
@@ -53,26 +58,34 @@ def latest_sensor_ids():
                     sensors.add(str(sensor))
         if not sensors:
             raise ValueError("No valid sensors for latest STS module revisions")
+        if metadata is not None:
+            metadata["module_sensor_associations"] = associations
+            metadata["selected_sensor_ids"] = sorted(sensors)
         return sorted(sensors)
     finally:
         conn.close()
 
 
-def collect_values(root, tolerance=1e-9):
+def collect_values(root, tolerance=1e-9, *, metadata=None):
     if not np.isfinite(tolerance) or not 0 <= tolerance < 25:
         raise ValueError("Voltage tolerance must be finite and in [0, 25) V")
     groups = {v: [] for v in TARGET_VOLTAGES}
-    for sensor in latest_sensor_ids():
+    rejected, consumed = [], []
+    for sensor in latest_sensor_ids(metadata):
         folder = root / sensor
         if not folder.is_dir():
+            rejected.append({"sensor": sensor, "reason": "IV directory does not exist"})
             warnings.warn(f"Skipping {sensor}: IV directory does not exist")
             continue
         path = latest_file(folder)
         if path is None:
+            rejected.append({"sensor": sensor, "reason": "no matching IV file"})
             warnings.warn(f"Skipping {folder.name}: no matching IV file")
             continue
         try:
-            table = np.loadtxt(path, skiprows=1, ndmin=2)
+            payload = path.read_bytes()
+            digest = sha256(payload).hexdigest()
+            table = np.loadtxt(BytesIO(payload), skiprows=1, ndmin=2)
             if not len(table) or table.shape[1] < 5:
                 raise ValueError("Expected at least five columns")
             voltage, current = table[-1, [0, 4]]
@@ -84,6 +97,12 @@ def collect_values(root, tolerance=1e-9):
                 raise ValueError(f"Unsupported final voltage {voltage:g}")
             length = SENSOR_SIZE_Y[int(folder.name[-1])]
             groups[target].append(1e9 * current / (62 * length))
+            consumed.append({"sensor": sensor, "path": str(path.resolve()),
+                             "sha256": digest, "voltage": target})
         except (OSError, ValueError, KeyError) as exc:
+            rejected.append({"sensor": sensor, "path": str(path), "reason": str(exc)})
             warnings.warn(f"Skipping {path}: {exc}")
+    if metadata is not None:
+        metadata.update({"consumed_files": consumed, "rejected_measurements": rejected,
+                         "entries_by_voltage": {str(int(v)): len(x) for v, x in groups.items()}})
     return groups

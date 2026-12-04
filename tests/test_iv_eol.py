@@ -82,6 +82,18 @@ def test_eol_overlay(tmp_path, monkeypatch, mock_db):
     directories = [s for s in record["sources"] if s.get("input_kind") == "directory"]
     assert len(directories) == 4 and all(len(s["files"]) == 6 for s in directories)
     assert all(conn.closed for conn in mock_db[1])
+    assert len(mock_db[1]) == 2  # one direct load, one entire render
+    shared = list(record["extraction_metadata"]["shared"].values())
+    assert len(shared) == 1
+    assert shared[0]["selected_sensor_ids"] == ["10000", "10001", "10002", "10003"]
+    assert len(shared[0]["consumed_files"]) == 4
+    assert len(shared[0]["module_sensor_associations"]) == 5
+    assert shared[0]["entries_by_voltage"] == {"200": 1, "250": 1, "350": 1, "500": 1}
+    from hashlib import sha256
+    for entry in shared[0]["consumed_files"]:
+        assert entry["sha256"] == sha256(Path(entry["path"]).read_bytes()).hexdigest()
+    render(figure, project, overwrite=True)
+    assert len(mock_db[1]) == 3  # new render, new collection
 
 
 def test_empty_voltage(tmp_path, mock_db):

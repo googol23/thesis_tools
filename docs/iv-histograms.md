@@ -32,10 +32,11 @@ files. No CSV export or extra temperature correction is performed.
 `input_glob` describes files fingerprinted for provenance; it does **not**
 filter the extractor. The example fingerprints all matching candidates,
 including unrelated sensors and older measurements, not just selected files.
-Hashes are computed after rendering; keep inputs stable during the run. The
-live database selection is **not** fingerprinted, so provenance cannot by
-itself reproduce a historical DB snapshot. Extraction and DB queries repeat
-for each voltage; no persistent extraction cache is used.
+Hashes are computed after rendering; keep inputs stable during the run. The extraction_metadata section records the actual database module/sensor associations,
+selected IDs, consumed file hashes (from bytes parsed), rejected measurements,
+and counts by voltage. One collection is cached per figure render; subsequent
+renders query again. This records the observed selection, not a transactional
+snapshot of the entire database.
 
 The generic histogram method receives raw values and DatasetConfig.
 statistics: true adds N, mean and sample standard deviation (zero for

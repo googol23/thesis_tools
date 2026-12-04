@@ -6,6 +6,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from .config import merge, safe_output
 from .data import load_dataset
+from .extraction_context import ExtractionContext
 from .static_images import IMAGE_TYPES, prepare_image
 from .generators import draw_generator
 from .dataset_config import DatasetConfig, PLOT_TYPES
@@ -43,7 +44,13 @@ def render(figure, project, *, overwrite=False, dry_run=False):
     if kind != "python" and not datasets:
         raise ValueError("At least one dataset is required")
     configs = [DatasetConfig.from_mapping(ds, figure, style) for ds in datasets]
-    loaded = [(cfg, validate_dataset(cfg.kind, load_dataset(cfg.source, project['data'], kind=cfg.kind, project=project))) for cfg in configs]
+    context = ExtractionContext()
+    loaded = []
+    for index, cfg in enumerate(configs):
+        context.begin_dataset(index, cfg.id)
+        data = load_dataset(cfg.source, project["data"], kind=cfg.kind,
+                            project=project, context=context)
+        loaded.append((cfg, validate_dataset(cfg.kind, data)))
     if figure.get("shared_histogram_bins", False):
         if not loaded or any(cfg.kind != "histogram_1d" or "edges" in data for cfg, data in loaded):
             raise ValueError("shared_histogram_bins requires raw 1D histogram datasets")
@@ -79,7 +86,9 @@ def render(figure, project, *, overwrite=False, dry_run=False):
             if not dry_run:
                 output.parent.mkdir(parents=True, exist_ok=True)
                 fig.savefig(output, **style.get("export", {}))
-                write_manifest(metadata, manifest(figure, project, output))
+                record = manifest(figure, project, output)
+                record["extraction_metadata"] = context.snapshot()
+                write_manifest(metadata, record)
         finally:
             plt.close(fig)
     return output

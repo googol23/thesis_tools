@@ -5,12 +5,12 @@ import numpy as np
 from .extractors import extract_dataset
 from .histograms import load_ascii_histogram, load_root_histogram
 
-def load_dataset(source, root, *, kind=None, project=None):
+def load_dataset(source, root, *, kind=None, project=None, context=None):
     path = Path(root) / source["file"]
     fmt = source.get("format", path.suffix.lower().lstrip("."))
     fields = source.get("columns", {})
     if fmt == "python":
-        return extract_dataset(path, source, project)
+        return extract_dataset(path, source, project, context=context)
     if fmt == "ascii":
         return load_ascii_histogram(path, source, kind)
     if fmt in ("csv", "tsv", "txt", "dat"):
