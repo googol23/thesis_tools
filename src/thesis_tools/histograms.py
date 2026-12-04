@@ -48,7 +48,19 @@ def load_root_histogram(obj):
         return {"values": values, "xedges": xedges, "yedges": yedges}
     if classname in {"TH1" + suffix for suffix in "CSIFD"}:
         values, edges = obj.to_numpy(flow=False)
-        return {"values": values, "edges": edges}
+        data = {"values": values, "edges": edges}
+        # ROOT stores moments of the original fills, not just bin centers.
+        sumw = float(obj.member("fTsumw"))
+        sumwx = float(obj.member("fTsumwx"))
+        sumwx2 = float(obj.member("fTsumwx2"))
+        entries = float(obj.member("fEntries"))
+        if sumw != 0 and np.isfinite([sumw, sumwx, sumwx2, entries]).all():
+            mean = sumwx / sumw
+            sigma = np.sqrt(abs(sumwx2 / sumw - mean**2))
+            if np.isfinite([mean, sigma]).all():
+                data.update({"root_entries": entries, "root_mean": mean,
+                             "root_sigma": float(sigma)})
+        return data
     raise ValueError(f"Expected ROOT TH1 or TH2, got {classname}")
 
 

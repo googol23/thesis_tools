@@ -67,3 +67,27 @@ def test_mesh_orientation():
         np.testing.assert_array_equal(np.asarray(mesh.get_array()).reshape(3, 2), values.T)
     finally:
         plt.close(fig)
+
+
+def test_root_statistics_legend(tmp_path, monkeypatch):
+    uproot = pytest.importorskip("uproot")
+    from matplotlib.figure import Figure
+    from uproot.writing.identify import to_TH1x, to_TAxis
+    # Deliberately use moments that differ from the bin-center estimate.
+    with uproot.recreate(tmp_path / "stats.root") as f:
+        f["h"] = to_TH1x("h", "", np.array([0., 2., 2., 0.]),
+                         4., 4., 4., 5., 8.5, None,
+                         to_TAxis("xaxis", "", 2, 0., 2.))
+    source = {"format": "root", "file": "stats.root", "object": "h"}
+    data = validate_dataset("histogram_1d", load_dataset(source, tmp_path))
+    assert data["root_mean"] == pytest.approx(1.25)
+    assert data["root_sigma"] == pytest.approx(0.75)
+    original = Figure.savefig
+    def inspect(fig, *args, **kwargs):
+        assert fig.axes[0].get_legend().get_texts()[0].get_text() == "ADC: μ=1.25, σ=0.75"
+        return original(fig, *args, **kwargs)
+    monkeypatch.setattr(Figure, "savefig", inspect)
+    project = {"data": tmp_path, "output": tmp_path / "out", "style": {}}
+    figure = {"type": "histogram_1d", "output": "stats.pdf", "statistics": True,
+              "datasets": [{"label": "ADC", "source": source}]}
+    assert render(figure, project).is_file()

@@ -86,3 +86,16 @@ on the same axes; use a single dataset per figure for unambiguous display.
 Raw-event binning settings (bins, range, density) are not valid for pre-binned
 sources. Existing CSV raw-event configurations still work. All source files
 are resolved relative to the project's data root (absolute paths also work).
+
+
+## ROOT histogram statistics
+
+Set `statistics: true` at figure level (or on individual datasets) to
+append mean and standard deviation to TH1 legend labels. These use the
+stored ROOT moments fTsumw, fTsumwx and fTsumwx2, with the ROOT
+population-width convention, not a Gaussian fit or bin-center estimate.
+Statistics describe the stored moments, including the original ROOT
+overflow policy, and are not recalculated for axes.xlim. Histograms with
+missing or zero total stored weight cannot report these statistics.
+Unweighted raw-event histograms retain their existing N, mean and sample
+standard deviation labels. Pre-binned ASCII statistics remain unsupported.

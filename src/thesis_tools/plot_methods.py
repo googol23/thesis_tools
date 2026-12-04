@@ -19,13 +19,19 @@ def draw_errorbar(fig, ax, data, config):
 def draw_histogram(fig, ax, data, config):
     options = config.artist_options()
     if config.statistics:
-        if "edges" in data or "weights" in data:
-            raise ValueError("Sample statistics require unweighted raw histogram data")
-        x = data["x"]
-        n = len(x)
-        sigma = np.std(x, ddof=1) if n > 1 else 0.
         prefix = config.label or config.id
-        options["label"] = f"{prefix}: N={n}, μ={np.mean(x):.3g}, σ={sigma:.3g}"
+        if "edges" in data:
+            if not all(key in data for key in ("root_mean", "root_sigma", "root_entries")):
+                raise ValueError("Pre-binned statistics require valid stored ROOT moments")
+            mean, sigma = float(data["root_mean"]), float(data["root_sigma"])
+            options["label"] = f"{prefix}: μ={mean:.3g}, σ={sigma:.3g}"
+        else:
+            if "weights" in data:
+                raise ValueError("Sample statistics require unweighted raw histogram data")
+            x = data["x"]
+            n = len(x)
+            sigma = np.std(x, ddof=1) if n > 1 else 0.
+            options["label"] = f"{prefix}: N={n}, μ={np.mean(x):.3g}, σ={sigma:.3g}"
     return draw_histogram_1d(ax, data, options)
 
 
