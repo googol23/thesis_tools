@@ -46,3 +46,20 @@ example (local IV helper and YAML, with the library root pointing to
 examples/generators/chapter_02 for enc_model.py). In a shared integration
 layout, use library:iv_helpers.py, library:iv_physics.yaml, and
 library:enc_model.py instead. Do not retain duplicate local helpers.
+
+
+## IV availability report
+
+Copy iv_report.py and the updated iv_helpers.py from
+examples/extractors/chapter_02 into integration/library. Run:
+
+    python integration/library/iv_report.py --iv-root /path/to/SUID --output-dir integration/reports/iv
+
+The standalone utility uses the same latest-module database selection and
+latest-file naming rules as the IV extractor. It produces a compact terminal
+summary, detailed JSON and one CSV row per unique selected sensor. The
+report distinguishes final-voltage eligibility from availability of a 150 V
+row; it does not round unsupported voltages or fall back to older files.
+Projected EOL eligibility checks the final-row temperature and geometry,
+not the full numerical projection. The report does not modify database
+records or measurement files. Existing report files require --overwrite.

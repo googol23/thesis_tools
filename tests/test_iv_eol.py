@@ -244,3 +244,37 @@ def test_projection_configuration_is_editable(tmp_path, mock_db):
     source["parameters"]["projection"] = "eol"
     with pytest.raises(ValueError, match="Invalid EOL projection constants"):
         load_dataset(source, tmp_path, project=project)
+
+
+def test_iv_availability_report(tmp_path, mock_db, monkeypatch):
+    from thesis_tools.script_loader import script_namespace
+    root = tmp_path / "iv"
+    root.mkdir()
+    make_iv(root, "10000", "240101", 200, 62e-9)
+    make_iv(root, "10000", "240102", 499, 124e-9)
+    make_iv(root, "10001", "240101", 250, 62e-9)
+    (root / "10002").mkdir()  # missing file
+    make_iv(root, "99999", "240101", 500, 62e-9)  # unrelated
+    script = EXAMPLES / "chapter_02" / "iv_report.py"
+    with script_namespace(script, {}, []) as ns:
+        report = ns["build_report"](root)
+        summary = report["summary"]
+        assert summary["unique_selected_sensors"] == 4
+        assert summary["module_associations"] == 5
+        assert summary["matching_files"] == 2
+        assert summary["eligible_150v"] == 2
+        assert summary["eligible_eol"] == 1
+        assert summary["status_counts"] == {"missing_directory": 1, "missing_file": 1,
+                                             "unsupported_final_voltage": 1, "valid_eol": 1}
+        assert summary["unsupported_final_voltages"] == {"499": 1}
+        assert report["sensors"][0]["final_voltage_v"] == 499
+        assert report["sensors"][0]["eligible_150v"]
+        assert len(mock_db[1]) == 1 and mock_db[1][0].closed
+        output = tmp_path / "report"
+        monkeypatch.setattr(sys, "argv", [str(script), "--iv-root", str(root),
+                                         "--output-dir", str(output)])
+        assert ns["main"]() == 0
+        assert (output / "iv_sensors.csv").is_file()
+        assert json.loads((output / "iv_report.json").read_text())["summary"] == summary
+        with pytest.raises(SystemExit):
+            ns["main"]()

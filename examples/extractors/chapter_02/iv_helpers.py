@@ -111,6 +111,15 @@ def project_current_density(current, area_mm2, measured_temperature_c, constants
     return float(result)
 
 
+def read_iv_file(path):
+    """Read the exact selected file bytes and return table and fingerprint."""
+    payload = path.read_bytes()
+    table = np.loadtxt(BytesIO(payload), skiprows=1, ndmin=2)
+    if not len(table) or table.shape[1] < 5:
+        raise ValueError("Expected at least five columns")
+    return table, sha256(payload).hexdigest()
+
+
 def collect_values(root, tolerance=1e-9, *, metadata=None, measurement='final', voltage=None, projection=None):
     if not np.isfinite(tolerance) or not 0 <= tolerance < 25:
         raise ValueError("Voltage tolerance must be finite and in [0, 25) V")
@@ -136,11 +145,7 @@ def collect_values(root, tolerance=1e-9, *, metadata=None, measurement='final', 
             warnings.warn(f"Skipping {folder.name}: no matching IV file")
             continue
         try:
-            payload = path.read_bytes()
-            digest = sha256(payload).hexdigest()
-            table = np.loadtxt(BytesIO(payload), skiprows=1, ndmin=2)
-            if not len(table) or table.shape[1] < 5:
-                raise ValueError("Expected at least five columns")
+            table, digest = read_iv_file(path)
             if measurement == "at_voltage":
                 matches = np.flatnonzero(np.isclose(table[:, 0], targets[0], rtol=0, atol=tolerance))
                 if not len(matches):
