@@ -10,7 +10,7 @@ from .extraction_context import ExtractionContext
 from .static_images import IMAGE_TYPES, prepare_image
 from .generators import draw_generator
 from .dataset_config import DatasetConfig, PLOT_TYPES
-from .plot_methods import draw_dataset
+from .plot_methods import draw_dataset, resolve_histogram_label
 from .validation import validate_dataset
 from .provenance import manifest, write_manifest
 
@@ -50,9 +50,16 @@ def render(figure, project, *, overwrite=False, dry_run=False):
         context.begin_dataset(index, cfg.id)
         data = load_dataset(cfg.source, project["data"], kind=cfg.kind,
                             project=project, context=context)
-        cfg = cfg.resolve_label(context.metadata[str(index)]["values"])
+        data = validate_dataset(cfg.kind, data)
+        fields = context.metadata[str(index)]["values"]
+        if cfg.kind == "histogram_1d":
+            cfg, stats = resolve_histogram_label(cfg, data, fields)
+            for name, value in stats.items():
+                context.record_metadata(name, value)
+        else:
+            cfg = cfg.resolve_label({**fields, "label": cfg.label or cfg.id, "id": cfg.id})
         context.record_metadata("resolved_label", cfg.label)
-        loaded.append((cfg, validate_dataset(cfg.kind, data)))
+        loaded.append((cfg, data))
     if figure.get("shared_histogram_bins", False):
         if not loaded or any(cfg.kind != "histogram_1d" or "edges" in data for cfg, data in loaded):
             raise ValueError("shared_histogram_bins requires raw 1D histogram datasets")

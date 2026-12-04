@@ -16,23 +16,46 @@ def draw_errorbar(fig, ax, data, config):
                        yerr=data.get("yerr"), **config.artist_options())
 
 
+def histogram_statistics(data):
+    """Return scalar statistics without changing binning or samples."""
+    if "edges" in data:
+        if not all(key in data for key in ("root_mean", "root_sigma", "root_entries")):
+            raise ValueError("Pre-binned statistics require valid stored ROOT moments")
+        return {"mean": float(data["root_mean"]), "sigma": float(data["root_sigma"]),
+                "entries": float(data["root_entries"])}
+    if "weights" in data:
+        raise ValueError("Sample statistics require unweighted raw histogram data")
+    x = data["x"]
+    n = len(x)
+    return {"mean": float(np.mean(x)),
+            "sigma": float(np.std(x, ddof=1)) if n > 1 else 0.,
+            "entries": n}
+
+
+def resolve_histogram_label(config, data, metadata):
+    """Resolve explicit templates first; preserve existing automatic labels."""
+    from dataclasses import replace
+    stats = histogram_statistics(data) if config.statistics else {}
+    fields = {**metadata, **stats, "label": config.label or config.id,
+              "id": config.id}
+    if config.label_template is not None:
+        resolved = config.resolve_label(fields)
+    elif config.statistics:
+        prefix = fields["label"]
+        mean, sigma = stats["mean"], stats["sigma"]
+        count = "" if "edges" in data else f"N={stats['entries']}, "
+        label = f"{prefix}: {count}μ={mean:.3g}, σ={sigma:.3g}"
+        resolved = replace(config, label=label, options={**config.options, "label": label})
+    else:
+        resolved = config
+    return replace(resolved, statistics=False, label_template=None), stats
+
+
 def draw_histogram(fig, ax, data, config):
-    options = config.artist_options()
-    if config.statistics:
-        prefix = config.label or config.id
-        if "edges" in data:
-            if not all(key in data for key in ("root_mean", "root_sigma", "root_entries")):
-                raise ValueError("Pre-binned statistics require valid stored ROOT moments")
-            mean, sigma = float(data["root_mean"]), float(data["root_sigma"])
-            options["label"] = f"{prefix}: μ={mean:.3g}, σ={sigma:.3g}"
-        else:
-            if "weights" in data:
-                raise ValueError("Sample statistics require unweighted raw histogram data")
-            x = data["x"]
-            n = len(x)
-            sigma = np.std(x, ddof=1) if n > 1 else 0.
-            options["label"] = f"{prefix}: N={n}, μ={np.mean(x):.3g}, σ={sigma:.3g}"
-    return draw_histogram_1d(ax, data, options)
+    # Direct callers retain the same label behavior as the render pipeline.
+    if config.statistics or config.label_template is not None:
+        config, _ = resolve_histogram_label(config, data, {})
+    return draw_histogram_1d(ax, data, config.artist_options())
 
 
 def draw_histogram2d(fig, ax, data, config):

@@ -91,3 +91,40 @@ def test_root_statistics_legend(tmp_path, monkeypatch):
     figure = {"type": "histogram_1d", "output": "stats.pdf", "statistics": True,
               "datasets": [{"label": "ADC", "source": source}]}
     assert render(figure, project).is_file()
+
+
+def test_custom_histogram_labels(tmp_path, monkeypatch):
+    from matplotlib.figure import Figure
+    import json
+    np.save(tmp_path / "samples.npy", np.array([1., 3., 5.]))
+    original = Figure.savefig
+    def inspect(fig, *args, **kwargs):
+        labels = [t.get_text() for t in fig.axes[0].get_legend().get_texts()]
+        assert labels == ["n-side: μ = 3.0 e, σ = 2.00 e", "p-side\\n3 entries"]
+        return original(fig, *args, **kwargs)
+    monkeypatch.setattr(Figure, "savefig", inspect)
+    project = {"data": tmp_path, "output": tmp_path / "out", "style": {}}
+    source = {"file": "samples.npy"}
+    figure = {"type": "histogram_1d", "output": "custom.pdf", "statistics": True,
+              "label_template": "{label}: μ = {mean:.1f} e, σ = {sigma:.2f} e",
+              "datasets": [{"label": "n-side", "source": source},
+                           {"label": "p-side", "source": source,
+                            "label_template": "{label}\\n{entries:.0f} entries"}]}
+    output = render(figure, project)
+    record = json.loads(output.with_name(output.name + ".json").read_text())
+    assert record["extraction_metadata"]["datasets"][0]["values"]["mean"] == 3.
+    assert record["extraction_metadata"]["datasets"][0]["values"]["resolved_label"] == "n-side: μ = 3.0 e, σ = 2.00 e"
+
+
+def test_custom_root_statistics_template():
+    from thesis_tools.dataset_config import DatasetConfig
+    from thesis_tools.plot_methods import resolve_histogram_label
+    figure = {"type": "histogram_1d", "statistics": True,
+              "label_template": "{label}: μ={mean:.0f} e, σ={sigma:.1f} e"}
+    config = DatasetConfig.from_mapping({"source": {"file": "a.root"}, "label": "ADC"}, figure, {})
+    data = {"edges": np.array([0., 1.]), "values": np.array([2.]),
+            "root_mean": 4201.4, "root_sigma": 320.25, "root_entries": 2.}
+    resolved, stats = resolve_histogram_label(config, data, {})
+    assert resolved.label == "ADC: μ=4201 e, σ=320.2 e"
+    assert resolved.artist_options()["label"] == resolved.label
+    assert stats["entries"] == 2.

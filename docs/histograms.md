@@ -99,3 +99,24 @@ overflow policy, and are not recalculated for axes.xlim. Histograms with
 missing or zero total stored weight cannot report these statistics.
 Unweighted raw-event histograms retain their existing N, mean and sample
 standard deviation labels. Pre-binned ASCII statistics remain unsupported.
+
+
+## Custom statistical legend labels
+
+Enable statistics and set a figure-level label_template:
+
+```yaml
+statistics: true
+label_template: '{label}: μ = {mean:.0f} e, σ = {sigma:.1f} e'
+```
+
+Fields are label (the base dataset label), id, mean, sigma and entries.
+Use Python scalar format specifications (.0f, .2f, .3g, .2e, etc.).
+Units are explicit literal text, never inferred or converted. A dataset can
+override the figure template, or set label_template: null to restore the
+automatic statistics label. Double-quoted YAML supports newline escapes.
+Without a template, previous automatic labels are preserved. Statistics
+are calculated before label resolution and saved alongside the final label
+in extraction_metadata.datasets. ROOT moments and raw sample statistics
+retain their existing definitions. Set statistics: true when using numeric
+statistical fields; other extractor metadata can be used without it.

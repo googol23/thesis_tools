@@ -39,7 +39,7 @@ class DatasetConfig:
         statistics = dataset.get("statistics", figure.get("statistics", False))
         if not isinstance(statistics, bool) or (statistics and kind != "histogram_1d"):
             raise ValueError("statistics must be boolean and is supported for histogram_1d")
-        template = dataset.get("label_template")
+        template = dataset.get("label_template", figure.get("label_template"))
         if template is not None and not isinstance(template, str):
             raise ValueError("label_template must be a string")
         return cls(str(dataset.get("id", "")), kind, deepcopy(source), label,
