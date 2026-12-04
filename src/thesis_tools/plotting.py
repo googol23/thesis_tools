@@ -50,6 +50,8 @@ def render(figure, project, *, overwrite=False, dry_run=False):
         context.begin_dataset(index, cfg.id)
         data = load_dataset(cfg.source, project["data"], kind=cfg.kind,
                             project=project, context=context)
+        cfg = cfg.resolve_label(context.metadata[str(index)]["values"])
+        context.record_metadata("resolved_label", cfg.label)
         loaded.append((cfg, validate_dataset(cfg.kind, data)))
     if figure.get("shared_histogram_bins", False):
         if not loaded or any(cfg.kind != "histogram_1d" or "edges" in data for cfg, data in loaded):

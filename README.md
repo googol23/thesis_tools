@@ -184,3 +184,5 @@ Python dataset extractors can transform raw measurement files into numerical arr
 Standard plot methods consume a shared `DatasetConfig`. See [dataset configuration](docs/dataset-config.md) for mixed dataset types and the four-stage ENC line example.
 
 See [IV histogram overlays](docs/iv-histograms.md) for directory extractors, shared histogram bins and statistical legends.
+
+See [shared scientific libraries](docs/shared-library.md) and [dataset configuration](docs/dataset-config.md) for per-render caching and dynamic labels.

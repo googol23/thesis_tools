@@ -42,6 +42,7 @@ figures:
         style: {color: '0.45', linestyle: ':', marker: 'None'}
       - id: total_0
         label: 'Total ENC — Φ=0 neq/cm², Ic(150 V)'
+        label_template: 'Total ENC — Φ=0 neq/cm², Ic(150 V), ENC({mark_tau_ns:g} ns)={enc90:.0f} e'
         source: {parameters: {component: total, fluence: 0}}
         style: {color: '#D55E00', linestyle: '-', marker: 'None'}
       - id: current_0
@@ -56,6 +57,7 @@ figures:
         style: {color: '#D55E00', linestyle: ':', marker: 'None'}
       - id: total_1
         label: 'Total ENC — Φ=1e13 neq/cm², Ic(150 V)'
+        label_template: 'Total ENC — Φ=1e13 neq/cm², Ic(150 V), ENC({mark_tau_ns:g} ns)={enc90:.0f} e'
         source: {parameters: {component: total, fluence: 1.0e+13}}
         style: {color: '#E69F00', linestyle: '-', marker: 'None'}
       - id: current_1
@@ -70,6 +72,7 @@ figures:
         style: {color: '#E69F00', linestyle: ':', marker: 'None'}
       - id: total_2
         label: 'Total ENC — Φ=5e13 neq/cm², Ic(final V)'
+        label_template: 'Total ENC — Φ=5e13 neq/cm², Ic(final V), ENC({mark_tau_ns:g} ns)={enc90:.0f} e'
         source: {parameters: {component: total, fluence: 5.0e+13}}
         style: {color: '#56B4E9', linestyle: '-', marker: 'None'}
       - id: current_2
@@ -84,6 +87,7 @@ figures:
         style: {color: '#56B4E9', linestyle: ':', marker: 'None'}
       - id: total_3
         label: 'Total ENC — Φ=1e14 neq/cm², Ic(final V)'
+        label_template: 'Total ENC — Φ=1e14 neq/cm², Ic(final V), ENC({mark_tau_ns:g} ns)={enc90:.0f} e'
         source: {parameters: {component: total, fluence: 1.0e+14}}
         style: {color: '#CC79A7', linestyle: '-', marker: 'None'}
       - id: current_3

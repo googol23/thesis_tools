@@ -25,3 +25,7 @@ plotting macro is needed. The stage-specific leakage convention is unchanged.
 The calculated 90 ns values are plotted, but not interpolated into legend
 text in this version. Source defaults use explicit dependencies for provenance.
 Each dataset is extracted independently (no caching).
+
+## Dynamic labels and extraction context
+
+Python extractors may accept an optional context keyword. Use context.get_or_compute(key, factory) for per-render caching and context.record_metadata(name, value) for JSON-compatible dataset metadata. Legacy extractors remain supported. Use an explicit label_template (e.g. 'ENC={enc90:.0f} e') to format scalar metadata into a label. Ordinary labels, including LaTeX braces, are untouched. Missing metadata fails explicitly. The ENC extractor caches the IV baseline and records the calculated ENC at the configured reference time. The metadata name enc90 is retained for the default 90 ns use case; mark_tau_ns records the actual reference time.

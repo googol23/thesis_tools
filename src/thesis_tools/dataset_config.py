@@ -1,5 +1,6 @@
 """Resolved, independent configuration for one numerical dataset."""
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from string import Formatter
 from copy import deepcopy
 from .config import merge
 
@@ -15,6 +16,7 @@ class DatasetConfig:
     axes: dict = field(default_factory=dict)
     options: dict = field(default_factory=dict)
     statistics: bool = False
+    label_template: str | None = None
 
     @classmethod
     def from_mapping(cls, dataset, figure, style):
@@ -37,8 +39,22 @@ class DatasetConfig:
         statistics = dataset.get("statistics", figure.get("statistics", False))
         if not isinstance(statistics, bool) or (statistics and kind != "histogram_1d"):
             raise ValueError("statistics must be boolean and is supported for histogram_1d")
+        template = dataset.get("label_template")
+        if template is not None and not isinstance(template, str):
+            raise ValueError("label_template must be a string")
         return cls(str(dataset.get("id", "")), kind, deepcopy(source), label,
-                   deepcopy(dataset.get("axes", {})), deepcopy(options), statistics)
+                   deepcopy(dataset.get("axes", {})), deepcopy(options), statistics, template)
 
     def artist_options(self):
         return deepcopy(self.options)
+
+    def resolve_label(self, metadata):
+        if self.label_template is None:
+            return self
+        for _, name, spec, conversion in Formatter().parse(self.label_template):
+            if name is not None and (not name.isidentifier() or name not in metadata or conversion or "{" in spec or "}" in spec):
+                raise ValueError(f"{self.id}: invalid or missing label metadata {name!r}")
+            if name is not None and not isinstance(metadata[name], (str, int, float, bool)):
+                raise ValueError(f"{self.id}: label metadata must be scalar")
+        label = self.label_template.format_map(metadata)
+        return replace(self, label=label, options={**self.options, "label": label})

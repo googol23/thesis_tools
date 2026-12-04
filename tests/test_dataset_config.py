@@ -46,8 +46,21 @@ def test_enc_line_example(tmp_path, monkeypatch):
             assert marker.get_xdata()[0] == 90
             np.testing.assert_allclose(marker.get_ydata()[0], guide.get_ydata()[-1])
             assert total.get_linewidth() == 1.7
+            assert f"={marker.get_ydata()[0]:.0f} e" in total.get_label()
         return original(fig, *args, **kwargs)
     monkeypatch.setattr(Figure, "savefig", inspect)
     output = render(figure, project)
     manifest = json.loads(output.with_name(output.name+".json").read_text())
     assert len([s for s in manifest["sources"] if s.get("role") == "extractor"]) == 19
+
+
+def test_label_template_is_opt_in():
+    import pytest
+    figure = {"type": "line"}
+    base = {"source": {"file": "a.txt"}, "label": r"$\\mu_{x}$"}
+    cfg = DatasetConfig.from_mapping(base, figure, {})
+    assert cfg.resolve_label({}).label == base["label"]
+    cfg = DatasetConfig.from_mapping(dict(base, label_template="ENC={enc90:.0f} e"), figure, {})
+    assert cfg.resolve_label({"enc90": 859.2}).label == "ENC=859 e"
+    with pytest.raises(ValueError, match="missing label metadata"):
+        cfg.resolve_label({})
