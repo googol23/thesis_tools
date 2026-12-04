@@ -1,5 +1,5 @@
 eol_projection:
-  fluence_neq_cm2: 1.0e13
+  fluence_neq_cm2: 1.0e+13
   damage_constant_a_per_cm: 4.0e-17
   sensor_thickness_mm: 0.32
   reference_temperature_c: 20.0
