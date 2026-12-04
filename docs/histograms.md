@@ -120,3 +120,30 @@ are calculated before label resolution and saved alongside the final label
 in extraction_metadata.datasets. ROOT moments and raw sample statistics
 retain their existing definitions. Set statistics: true when using numeric
 statistical fields; other extractor metadata can be used without it.
+
+
+## ROOT TH1 as scatter or line data
+
+For histograms storing one measurement per channel, set the figure or
+dataset type to scatter or line. The ROOT adapter automatically converts
+each regular TH1 bin to an XY point: x is its bin center and y its content.
+Variable bin widths are supported. Zero-content bins are retained; no
+channels are renumbered, filtered, or normalized. Underflow and overflow
+are excluded. TH2 objects remain incompatible with scatter and line.
+This conversion does not infer error bars or calculate gain statistics.
+
+```yaml
+type: scatter
+datasets:
+  - label: n-side
+    source:
+      format: root
+      file: module.root
+      object: h_gain_elect
+    style:
+      marker: s
+      facecolors: none
+      edgecolors: tab:red
+      linewidths: 1.0
+      s: 18
+```

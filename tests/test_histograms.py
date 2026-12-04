@@ -128,3 +128,35 @@ def test_custom_root_statistics_template():
     assert resolved.label == "ADC: μ=4201 e, σ=320.2 e"
     assert resolved.artist_options()["label"] == resolved.label
     assert stats["entries"] == 2.
+
+
+@pytest.mark.parametrize("kind", ["scatter", "line"])
+def test_root_th1_xy(tmp_path, kind, monkeypatch):
+    uproot = pytest.importorskip("uproot")
+    from matplotlib.figure import Figure
+    edges = np.array([-0.5, 0.5, 1.5, 3.5])
+    values = np.array([2400., 0., 2500.])
+    with uproot.recreate(tmp_path / "gain.root") as f:
+        f["gain"] = (values, edges)
+    source = {"format": "root", "file": "gain.root", "object": "gain"}
+    data = validate_dataset(kind, load_dataset(source, tmp_path, kind=kind))
+    np.testing.assert_array_equal(data["x"], [0., 1., 2.5])
+    np.testing.assert_array_equal(data["y"], values)
+    original = Figure.savefig
+    def inspect(fig, *args, **kwargs):
+        ax = fig.axes[0]
+        if kind == "scatter":
+            artist = ax.collections[0]
+            np.testing.assert_array_equal(artist.get_offsets(), np.column_stack((data["x"], values)))
+            assert len(artist.get_facecolors()) == 0
+        else:
+            np.testing.assert_array_equal(ax.lines[0].get_xdata(), data["x"])
+            np.testing.assert_array_equal(ax.lines[0].get_ydata(), values)
+        return original(fig, *args, **kwargs)
+    monkeypatch.setattr(Figure, "savefig", inspect)
+    project = {"data": tmp_path, "output": tmp_path / "out", "style": {}}
+    style = {"marker": "s", "facecolors": "none", "edgecolors": "tab:red",
+             "linewidths": 1., "s": 18} if kind == "scatter" else {}
+    figure = {"type": kind, "output": "gain.png",
+              "datasets": [{"source": source, "label": "Gain", "style": style}]}
+    assert render(figure, project).is_file()

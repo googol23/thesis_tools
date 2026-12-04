@@ -35,5 +35,14 @@ def load_dataset(source, root, *, kind=None, project=None, context=None):
             object_path = source.get("object", source.get("path"))
             if not isinstance(object_path, str) or not object_path:
                 raise ValueError("ROOT source requires a histogram object path")
-            return load_root_histogram(raw[object_path])
+            data = load_root_histogram(raw[object_path])
+            if kind in ("scatter", "line") and "edges" in data:
+                # A TH1 may store measurements per channel rather than counts.
+                # Validate the original bins before converting to XY points.
+                from .validation import validate_dataset
+                data = validate_dataset("histogram_1d", data)
+                edges = data["edges"].astype(float)
+                return {"x": edges[:-1] + np.diff(edges) / 2,
+                        "y": data["values"]}
+            return data
     raise ValueError(f"Unsupported data format: {fmt}")
