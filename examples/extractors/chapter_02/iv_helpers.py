@@ -120,7 +120,8 @@ def read_iv_file(path):
     return table, sha256(payload).hexdigest()
 
 
-def collect_values(root, tolerance=1e-9, *, metadata=None, measurement='final', voltage=None, projection=None):
+def collect_values(root, tolerance=1e-9, *, metadata=None, measurement='final', voltage=None, projection=None,
+                   quantity='current_density', reference_voltage=None):
     if not np.isfinite(tolerance) or not 0 <= tolerance < 25:
         raise ValueError("Voltage tolerance must be finite and in [0, 25) V")
     if measurement == "final":
@@ -131,6 +132,15 @@ def collect_values(root, tolerance=1e-9, *, metadata=None, measurement='final', 
         targets = (float(voltage),)
     else:
         raise ValueError("measurement must be final or at_voltage")
+    if quantity not in ("current_density", "current_ratio"):
+        raise ValueError("quantity must be current_density or current_ratio")
+    if quantity == "current_ratio":
+        if projection is not None or measurement != "final":
+            raise ValueError("current_ratio requires final measurement without projection")
+        if reference_voltage is None or not np.isfinite(reference_voltage) or reference_voltage < 0:
+            raise ValueError("current_ratio requires a finite nonnegative reference_voltage")
+    elif reference_voltage is not None:
+        raise ValueError("reference_voltage requires current_ratio")
     groups = {v: [] for v in targets}
     rejected, consumed = [], []
     for sensor in latest_sensor_ids(metadata):
@@ -160,17 +170,33 @@ def collect_values(root, tolerance=1e-9, *, metadata=None, measurement='final', 
                            if np.isclose(measured_voltage, v, rtol=0, atol=tolerance)), None)
             if target is None:
                 raise ValueError(f"Unsupported final voltage {measured_voltage:g}")
-            length = SENSOR_SIZE_Y[int(folder.name[-1])]
-            area = 62 * length
             record = {"sensor": sensor, "path": str(path.resolve()),
                       "sha256": digest, "voltage": target,
                       "measured_voltage": float(measured_voltage), "row_index": row}
-            if projection is None:
-                value = 1e9 * current / area
+            if quantity == "current_ratio":
+                matches = np.flatnonzero(np.isclose(table[:, 0], reference_voltage,
+                                                    rtol=0, atol=tolerance))
+                if not len(matches):
+                    raise ValueError(f"No reference measurement at {reference_voltage:g} V")
+                reference_row = int(matches[-1])
+                denominator = float(table[reference_row, 4])
+                if not np.isfinite(denominator) or denominator == 0:
+                    raise ValueError("Zero or nonfinite reference current")
+                value = float(current) / denominator
+                if not np.isfinite(value):
+                    raise ValueError("Nonfinite current ratio")
+                record.update(reference_voltage=float(reference_voltage),
+                              reference_measured_voltage=float(table[reference_row, 0]),
+                              reference_row_index=reference_row)
             else:
-                temperature = float(table[row, 2])
-                value = project_current_density(current, area, temperature, projection["constants"])
-                record["measured_temperature_c"] = temperature
+                length = SENSOR_SIZE_Y[int(folder.name[-1])]
+                area = 62 * length
+                if projection is None:
+                    value = 1e9 * current / area
+                else:
+                    temperature = float(table[row, 2])
+                    value = project_current_density(current, area, temperature, projection["constants"])
+                    record["measured_temperature_c"] = temperature
             groups[target].append(value)
             consumed.append(record)
         except (OSError, ValueError, KeyError) as exc:
@@ -179,5 +205,6 @@ def collect_values(root, tolerance=1e-9, *, metadata=None, measurement='final', 
     if metadata is not None:
         metadata.update({"consumed_files": consumed, "rejected_measurements": rejected,
                          "entries_by_voltage": {f"{v:g}": len(x) for v, x in groups.items()},
-                         "measurement": measurement, "projection": projection})
+                         "measurement": measurement, "projection": projection,
+                         "quantity": quantity, "reference_voltage": reference_voltage})
     return groups

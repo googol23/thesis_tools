@@ -287,3 +287,57 @@ def test_iv_availability_report(tmp_path, mock_db, monkeypatch, capsys):
         assert json.loads((output / "iv_report.json").read_text())["summary"] == summary
         with pytest.raises(SystemExit):
             ns["main"]()
+
+
+def test_iv_current_ratio_overlay(tmp_path, mock_db):
+    root = tmp_path / "iv"
+    root.mkdir()
+    for i, voltage in enumerate((200, 250, 350, 500)):
+        make_iv(root, f"1000{i}", "240101", voltage, (i+1)*9e-6)
+    # Last matching reference row, not first, and no temperature correction.
+    (root / "10000" / "10000_QCM_IV_Bulk_240102_12-00-00.txt").write_text(
+        "V X T X I\n150 0 20 0 1e-6\n150 0 10 0 2e-6\n200 0 30 0 3e-6\n")
+    project = {"data": tmp_path, "extractors": EXAMPLES, "output": tmp_path / "out",
+               "style": {}, "trust_extractors": True}
+    figure = next(iter(yaml.safe_load((EXAMPLES / "iv_ratio_figure.yaml").read_text())["figures"].values()))
+    figure["source_defaults"]["file"] = "iv"
+    assert classify(figure, project) == "configured"
+    output = render(figure, project)
+    record = json.loads(output.with_name(output.name + ".json").read_text())
+    shared = next(iter(record["extraction_metadata"]["shared"].values()))
+    assert len(record["extraction_metadata"]["shared"]) == 1
+    assert len(mock_db[1]) == 1 and mock_db[1][0].closed
+    assert shared["quantity"] == "current_ratio"
+    assert shared["reference_voltage"] == 150
+    assert shared["consumed_files"][0]["reference_row_index"] == 1
+    assert shared["entries_by_voltage"] == {"200": 1, "250": 1, "350": 1, "500": 1}
+    stats = [d["values"] for d in record["extraction_metadata"]["datasets"]]
+    np.testing.assert_allclose([d["mean"] for d in stats], [1.5, 2., 3., 4.])
+    assert [d["entries"] for d in stats] == [1, 1, 1, 1]  # includes values outside visible range
+
+
+def test_iv_current_ratio_rejections(tmp_path, mock_db):
+    from thesis_tools.script_loader import script_namespace
+    root = tmp_path / "iv"
+    root.mkdir()
+    for i, rows in enumerate(("200 0 20 0 2e-6",
+                              "150 0 20 0 0\n200 0 20 0 2e-6",
+                              "150 0 20 0 nan\n200 0 20 0 2e-6",
+                              "150 0 20 0 1e-6\n200 0 20 0 2e-6")):
+        folder = root / f"1000{i}"
+        folder.mkdir()
+        (folder / f"{folder.name}_QCM_IV_Bulk_240101_12-00-00.txt").write_text("V X T X I\n" + rows + "\n")
+    with script_namespace(EXAMPLES / "chapter_02" / "iv_helpers.py", {}, []) as ns:
+        metadata = {}
+        with pytest.warns(UserWarning) as warnings_seen:
+            groups = ns["collect_values"](root, quantity="current_ratio", reference_voltage=150,
+                                          metadata=metadata)
+        assert len(warnings_seen) == 3
+        assert groups[200] == [2.]
+        assert [r["sensor"] for r in metadata["rejected_measurements"]] == ["10000", "10001", "10002"]
+        assert "No reference measurement" in metadata["rejected_measurements"][0]["reason"]
+        assert all("reference current" in r["reason"] for r in metadata["rejected_measurements"][1:])
+        with pytest.raises(ValueError, match="reference_voltage"):
+            ns["collect_values"](root, quantity="current_ratio")
+        with pytest.raises(ValueError, match="without projection"):
+            ns["collect_values"](root, quantity="current_ratio", reference_voltage=150, projection={})

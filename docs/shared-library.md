@@ -68,3 +68,15 @@ The terminal summary also includes a table of unsupported final voltages
 with sensor UID, all associated latest module names and 150 V row availability.
 The JSON summary preserves the voltage-frequency counts and adds
 unsupported_final_voltage_details, including ladder names and selected file.
+
+## IV current ratios
+
+Set quantity: current_ratio, reference_voltage: 150, measurement: final,
+and projection: none in extractor parameters. The ratio uses column 5 of
+the final row and the last matching reference row from the same latest IV
+file. Missing reference rows, zero or nonfinite denominators and nonfinite
+ratios are rejected and recorded in provenance. No area normalization,
+temperature correction or fluence term is applied. Geometry is not needed
+for this dimensionless quantity. The existing voltage groups are unchanged.
+See examples/extractors/iv_ratio_figure.yaml. The availability report is
+unchanged and does not yet include a separate ratio eligibility flag.
