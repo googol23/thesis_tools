@@ -178,3 +178,69 @@ def test_iv_at_voltage(tmp_path, mock_db):
     assert stats["mean"] == pytest.approx(np.mean(expected))
     assert stats["sigma"] == pytest.approx(np.std(expected, ddof=1))
     assert len(mock_db[1]) == 1 and mock_db[1][0].closed
+
+
+def test_eol_projection(tmp_path, mock_db):
+    from hashlib import sha256
+    root = tmp_path / "iv"
+    root.mkdir()
+    for i, voltage in enumerate((200, 250, 350, 500)):
+        make_iv(root, f"1000{i}", "240101", voltage, 62e-9)
+    # Distinct measurement temperature from the damage reference temperature.
+    (root / "10000" / "10000_QCM_IV_Bulk_240102_12-00-00.txt").write_text(
+        "V X T X I\n150 0 20 0 9e-6\n200 0 10 0 124e-9\n")
+    library = EXAMPLES.parent / "generators" / "chapter_02"
+    project = {"data": tmp_path, "extractors": EXAMPLES, "library": library,
+               "output": tmp_path / "out", "style": {}, "trust_extractors": True}
+    figure = next(iter(yaml.safe_load((EXAMPLES / "iv_projected_eol_figure.yaml").read_text())["figures"].values()))
+    figure["source_defaults"]["file"] = "iv"
+    assert classify(figure, project) == "configured"
+    output = render(figure, project)
+    record = json.loads(output.with_name(output.name + ".json").read_text())
+    shared = next(iter(record["extraction_metadata"]["shared"].values()))
+    assert len(record["extraction_metadata"]["shared"]) == 1
+    assert len(mock_db[1]) == 1 and mock_db[1][0].closed
+    constants = shared["projection"]["constants"]
+    assert constants["fluence_neq_cm2"] == 1e13
+    config_path = EXAMPLES / "chapter_02" / "iv_physics.yaml"
+    assert shared["projection"]["sha256"] == sha256(config_path.read_bytes()).hexdigest()
+    assert shared["consumed_files"][0]["measured_temperature_c"] == 10.
+    def scale(source, target):
+        a, b = source + 273.15, target + 273.15
+        return (b/a)**2 * np.exp(-1.21/(2*8.617333262e-5)*(1/b-1/a))
+    radiation_density = 128. * scale(20, -10)
+    expected = radiation_density + (2/22) * scale(10, -10)
+    stats = record["extraction_metadata"]["datasets"][0]["values"]
+    assert stats["mean"] == pytest.approx(expected)
+    assert stats["entries"] == 1
+    assert any(s.get("role") == "extractor_dependency" and
+               s["path"].endswith("iv_physics.yaml") for s in record["sources"])
+
+
+def test_projection_configuration_is_editable(tmp_path, mock_db):
+    from shutil import copyfile
+    local = tmp_path / "extractors"
+    local.mkdir()
+    for name in ("iv_helpers.py", "iv_histogram_eol.py"):
+        copyfile(EXAMPLES / "chapter_02" / name, local / name)
+    constants = yaml.safe_load((EXAMPLES / "chapter_02" / "iv_physics.yaml").read_text())
+    constants["eol_projection"]["fluence_neq_cm2"] = 0.
+    (local / "iv_physics.yaml").write_text(yaml.safe_dump(constants))
+    root = tmp_path / "iv"
+    root.mkdir()
+    for i in range(4):
+        make_iv(root, f"1000{i}", "240101", 200, 62e-9)
+    project = {"extractors": local, "library": EXAMPLES.parent / "generators" / "chapter_02",
+               "trust_extractors": True}
+    source = {"format": "python", "file": "iv", "input_kind": "directory",
+              "script": "iv_histogram_eol.py", "parameters": {"voltage": 200, "projection": "eol"}}
+    corrected = load_dataset(source, tmp_path, project=project)["x"]
+    source["parameters"]["projection"] = "none"
+    raw = load_dataset(source, tmp_path, project=project)["x"]
+    scale = (263.15/293.15)**2 * np.exp(-1.21/(2*8.617333262e-5)*(1/263.15-1/293.15))
+    np.testing.assert_allclose(corrected, raw * scale)
+    constants["eol_projection"]["sensor_thickness_mm"] = -1
+    (local / "iv_physics.yaml").write_text(yaml.safe_dump(constants))
+    source["parameters"]["projection"] = "eol"
+    with pytest.raises(ValueError, match="Invalid EOL projection constants"):
+        load_dataset(source, tmp_path, project=project)

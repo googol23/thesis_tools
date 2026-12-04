@@ -22,3 +22,27 @@ The common loader temporarily displaces modules with local Python module
 or regular package names and restores the previous import environment
 even on errors. It supports sequential execution, not concurrent rendering,
 namespace packages or a security sandbox. Only execute trusted scripts.
+
+
+## IV EOL physical constants
+
+Copy examples/extractors/chapter_02/iv_physics.yaml into the same shared
+library directory as iv_helpers.py. The optional extractor parameter
+projection: eol loads this file; projection: none (default) retains raw
+area-normalized currents. The projected extractor also imports the existing
+enc_model.temperature_scale, so declare iv_helpers.py, iv_physics.yaml and
+enc_model.py as dependencies using library: paths for the shared layout.
+
+The configured damage constant is in A/cm, fluence in neq/cm², thickness
+in mm, and both reference and target temperatures in Celsius. Measured
+temperature is taken from column 3 of the selected IV row, current from
+column 5. The radiation term uses the configured reference temperature.
+The effective constants and consumed YAML fingerprint are recorded in
+extraction metadata. The existing ENC model is unchanged; its own numerical
+defaults are not redirected to this IV-specific YAML.
+
+See examples/extractors/iv_projected_eol_figure.yaml for the repository
+example (local IV helper and YAML, with the library root pointing to
+examples/generators/chapter_02 for enc_model.py). In a shared integration
+layout, use library:iv_helpers.py, library:iv_physics.yaml, and
+library:enc_model.py instead. Do not retain duplicate local helpers.

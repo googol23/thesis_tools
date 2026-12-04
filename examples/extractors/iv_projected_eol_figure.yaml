@@ -1,0 +1,61 @@
+schema_version: 1
+figures:
+  images_chapter_02_Ic_histograms_overlay_minus10C_fluence:
+    type: histogram_1d
+    original_image: images/chapter_02/Ic_histograms_overlay_minus10C_fluence.png
+    output: images/chapter_02/Ic_histograms_overlay_minus10C_fluence.png
+    style:
+      figure:
+        figsize: [8.0, 6.0]
+    axes:
+      xlabel: 'Current at $-10^\circ$C + fluence contribution / sensor area [nA/mm$^2$]'
+      ylabel: Entries
+      xlim: [6.70, 6.90]
+      ylim: [0, 50]
+      x_major_step: 0.025
+      y_major_step: 10
+    parameters:
+      bins: 100
+      range: [6.70, 6.90]
+      histtype: step
+      linewidth: 2.0
+      density: false
+    shared_histogram_bins: true
+    statistics: true
+    label_template: '{label}: N={entries:.0f}, μ={mean:.2f}, σ={sigma:.3g}'
+    legend:
+      title: Projected EOL
+      loc: upper right
+      fontsize: 10
+      frameon: false
+    source_defaults:
+      format: python
+      file: REPLACE_WITH_IV_ROOT
+      input_kind: directory
+      input_glob: '[0-9][0-9][0-9][0-9][0-9]/*_QCM_IV_Bulk_*.txt'
+      script: chapter_02/iv_histogram_eol.py
+      dependencies:
+        - chapter_02/iv_helpers.py
+        - chapter_02/iv_physics.yaml
+        - library:enc_model.py
+      parameters:
+        measurement: final
+        projection: eol
+        tolerance: 1.0e-9
+    datasets:
+      - id: iv_projected_200
+        label: 200 V
+        source: {parameters: {voltage: 200}}
+        style: {color: 'tab:blue'}
+      - id: iv_projected_250
+        label: 250 V
+        source: {parameters: {voltage: 250}}
+        style: {color: 'tab:orange'}
+      - id: iv_projected_350
+        label: 350 V
+        source: {parameters: {voltage: 350}}
+        style: {color: 'tab:green'}
+      - id: iv_projected_500
+        label: 500 V
+        source: {parameters: {voltage: 500}}
+        style: {color: 'tab:red'}

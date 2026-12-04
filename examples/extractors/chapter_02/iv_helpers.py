@@ -2,6 +2,7 @@
 import re
 from hashlib import sha256
 from io import BytesIO
+from pathlib import Path
 import warnings
 from datetime import datetime
 
@@ -66,7 +67,51 @@ def latest_sensor_ids(metadata=None):
         conn.close()
 
 
-def collect_values(root, tolerance=1e-9, *, metadata=None, measurement='final', voltage=None):
+def load_eol_projection():
+    """Load the single shared, explicit IV projection configuration."""
+    import yaml
+
+    path = Path(__file__).with_name("iv_physics.yaml")
+    payload = path.read_bytes()
+    config = yaml.safe_load(payload)
+    names = {"fluence_neq_cm2", "damage_constant_a_per_cm",
+             "sensor_thickness_mm", "reference_temperature_c", "target_temperature_c"}
+    if not isinstance(config, dict) or set(config) != {"eol_projection"}:
+        raise ValueError("iv_physics.yaml requires eol_projection")
+    values = config["eol_projection"]
+    if not isinstance(values, dict) or set(values) != names:
+        raise ValueError("Invalid eol_projection fields in iv_physics.yaml")
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) or
+           not np.isfinite(v) for v in values.values()):
+        raise ValueError("EOL projection constants must be finite numbers")
+    values = {k: float(v) for k, v in values.items()}
+    if (values["fluence_neq_cm2"] < 0 or values["damage_constant_a_per_cm"] < 0
+            or values["sensor_thickness_mm"] <= 0
+            or min(values["reference_temperature_c"], values["target_temperature_c"]) <= -273.15):
+        raise ValueError("Invalid EOL projection constants")
+    return {"path": str(path.resolve()), "sha256": sha256(payload).hexdigest(),
+            "constants": values}
+
+
+def project_current_density(current, area_mm2, measured_temperature_c, constants):
+    """Project measured current plus radiation-induced current to target T."""
+    from enc_model import temperature_scale
+
+    if not np.isfinite(measured_temperature_c) or measured_temperature_c <= -273.15:
+        raise ValueError("Invalid measured temperature")
+    target = constants["target_temperature_c"]
+    corrected = current * temperature_scale(measured_temperature_c, target)
+    # mm² * mm -> cm³; damage constant and fluence use centimetre units.
+    volume_cm3 = area_mm2 * constants["sensor_thickness_mm"] / 1000.
+    radiation = (constants["damage_constant_a_per_cm"] * constants["fluence_neq_cm2"]
+                 * volume_cm3 * temperature_scale(constants["reference_temperature_c"], target))
+    result = 1e9 * (corrected + radiation) / area_mm2
+    if not np.isfinite(result):
+        raise ValueError("Nonfinite projected current density")
+    return float(result)
+
+
+def collect_values(root, tolerance=1e-9, *, metadata=None, measurement='final', voltage=None, projection=None):
     if not np.isfinite(tolerance) or not 0 <= tolerance < 25:
         raise ValueError("Voltage tolerance must be finite and in [0, 25) V")
     if measurement == "final":
@@ -111,15 +156,23 @@ def collect_values(root, tolerance=1e-9, *, metadata=None, measurement='final', 
             if target is None:
                 raise ValueError(f"Unsupported final voltage {measured_voltage:g}")
             length = SENSOR_SIZE_Y[int(folder.name[-1])]
-            groups[target].append(1e9 * current / (62 * length))
-            consumed.append({"sensor": sensor, "path": str(path.resolve()),
-                             "sha256": digest, "voltage": target,
-                             "measured_voltage": float(measured_voltage), "row_index": row})
+            area = 62 * length
+            record = {"sensor": sensor, "path": str(path.resolve()),
+                      "sha256": digest, "voltage": target,
+                      "measured_voltage": float(measured_voltage), "row_index": row}
+            if projection is None:
+                value = 1e9 * current / area
+            else:
+                temperature = float(table[row, 2])
+                value = project_current_density(current, area, temperature, projection["constants"])
+                record["measured_temperature_c"] = temperature
+            groups[target].append(value)
+            consumed.append(record)
         except (OSError, ValueError, KeyError) as exc:
             rejected.append({"sensor": sensor, "path": str(path), "reason": str(exc)})
             warnings.warn(f"Skipping {path}: {exc}")
     if metadata is not None:
         metadata.update({"consumed_files": consumed, "rejected_measurements": rejected,
                          "entries_by_voltage": {f"{v:g}": len(x) for v, x in groups.items()},
-                         "measurement": measurement})
+                         "measurement": measurement, "projection": projection})
     return groups
