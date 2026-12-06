@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "thesis-tools"
 version = "0.1.0"
 requires-python = ">=3.11"
-dependencies = ["numpy", "matplotlib", "PyYAML", "h5py", "Pillow"]
+dependencies = ["numpy", "matplotlib", "PyYAML", "h5py", "Pillow", "scipy"]
 
 [project.optional-dependencies]
 test = ["pytest"]

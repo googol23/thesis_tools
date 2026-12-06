@@ -15,6 +15,12 @@ class ExtractionContext:
         self._current = str(index)
         self.metadata[self._current] = {"id": dataset_id, "values": {}}
 
+    def select_dataset(self, index):
+        key = str(index)
+        if key not in self.metadata:
+            raise ValueError("Unknown dataset")
+        self._current = key
+
     def get_or_compute(self, key, factory):
         if key not in self.cache:
             self.cache[key] = factory()

@@ -147,3 +147,40 @@ datasets:
       linewidths: 1.0
       s: 18
 ```
+
+## Gaussian histogram fits
+
+Install/update with python -m pip install -e ".[test]". SciPy is a core dependency.
+Set fit at figure level or per dataset (a dataset fit: null disables the
+figure default). The first registered model is gaussian; the model registry
+in fitting.py is the extension point for other numerical models.
+
+```yaml
+statistics: true
+label_template: '{label}: N={entries:.0f}, μ={mean:.3f}, σ={sigma:.3f}'
+fit:
+  model: gaussian
+  range: null
+  on_failure: error
+```
+
+Fits are unweighted least-squares fits of integrated Gaussian expected counts
+(SciPy curve_fit), using the same raw count bins as the plotted histogram,
+including empty bins. Fit range selects bins by their centers, without
+cutting bins or filtering the plotted samples. Omit range or use null for
+all displayed histogram bins (axes.xlim does not determine the bins).
+The amplitude is the Gaussian integral over the full real line, in counts.
+Only raw, unweighted, noncumulative 1D histograms are supported. Density
+histograms may be displayed, but the fit still uses raw bin counts.
+There must be at least four selected bins and three occupied bins.
+The fit is not a goodness-of-fit test or an uncertainty estimate for a
+non-Gaussian distribution. The fitted curve is not drawn in this version.
+
+With statistics enabled, mean/sigma refer to fitted parameters; raw_mean,
+raw_sigma, fit_mean, fit_sigma, fit_amplitude, fit_entries, fit_bins and
+fit_success are available in templates and provenance. entries is the full
+sample count; fit_entries counts events in the selected bins. The resolved
+fit bin interval, method, model and SciPy version are saved in provenance.
+By default a failed fit raises an error. on_failure: raw instead warns and
+uses a clearly marked raw-statistics label (ignoring the custom template on
+failure); it never substitutes raw values into fit_mean or fit_sigma.

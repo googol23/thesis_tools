@@ -5,6 +5,7 @@ import platform
 import json
 import numpy
 import matplotlib
+import scipy
 from .generators import generator_paths
 from .extractors import extractor_paths, input_kind
 from .dataset_config import DatasetConfig
@@ -55,7 +56,7 @@ def manifest(figure, project, output):
             "sources": sources, "output": output.name,
             "output_sha256": fingerprint(output),
             "versions": {"python": platform.python_version(), "numpy": numpy.__version__,
-                         "matplotlib": matplotlib.__version__}}
+                         "matplotlib": matplotlib.__version__, "scipy": scipy.__version__}}
 
 def write_manifest(path, content):
     path.write_text(json.dumps(content, indent=2, allow_nan=False) + "\n", encoding="utf-8")

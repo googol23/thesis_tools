@@ -52,14 +52,6 @@ def render(figure, project, *, overwrite=False, dry_run=False):
         data = load_dataset(cfg.source, project["data"], kind=cfg.kind,
                             project=project, context=context)
         data = validate_dataset(cfg.kind, data)
-        fields = context.metadata[str(index)]["values"]
-        if cfg.kind == "histogram_1d":
-            cfg, stats = resolve_histogram_label(cfg, data, fields)
-            for name, value in stats.items():
-                context.record_metadata(name, value)
-        else:
-            cfg = cfg.resolve_label({**fields, "label": cfg.label or cfg.id, "id": cfg.id})
-        context.record_metadata("resolved_label", cfg.label)
         loaded.append((cfg, data))
     if figure.get("shared_histogram_bins", False):
         if not loaded or any(cfg.kind != "histogram_1d" or "edges" in data for cfg, data in loaded):
@@ -72,6 +64,20 @@ def render(figure, project, *, overwrite=False, dry_run=False):
         edges = np.histogram_bin_edges(np.concatenate([data["x"] for _, data in loaded]),
                                        bins=bins, range=limits)
         loaded = [(replace(cfg, options={**cfg.options, "bins": edges}), data) for cfg, data in loaded]
+    resolved = []
+    for index, (cfg, data) in enumerate(loaded):
+        # Revisit the existing metadata without resetting extractor records.
+        context.select_dataset(index)
+        fields = context.metadata[str(index)]["values"]
+        if cfg.kind == "histogram_1d":
+            cfg, stats = resolve_histogram_label(cfg, data, fields)
+            for name, value in stats.items():
+                context.record_metadata(name, value)
+        else:
+            cfg = cfg.resolve_label({**fields, "label": cfg.label or cfg.id, "id": cfg.id})
+        context.record_metadata("resolved_label", cfg.label)
+        resolved.append((cfg, data))
+    loaded = resolved
     with plt.rc_context(style.get("rcParams", {})):
         fig, ax = plt.subplots(**style.get("figure", {}))
         try:

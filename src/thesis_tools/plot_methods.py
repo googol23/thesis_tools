@@ -35,7 +35,27 @@ def histogram_statistics(data):
 def resolve_histogram_label(config, data, metadata):
     """Resolve explicit templates first; preserve existing automatic labels."""
     from dataclasses import replace
-    stats = histogram_statistics(data) if config.statistics else {}
+    stats = histogram_statistics(data) if config.statistics or config.fit is not None else {}
+    if config.fit is not None:
+        from .fitting import fit_histogram, FitError
+        import warnings
+        stats.update(raw_mean=stats["mean"], raw_sigma=stats["sigma"])
+        try:
+            result = fit_histogram(data, config.fit, config.options)
+        except FitError as exc:
+            if config.fit["on_failure"] != "raw":
+                raise ValueError(f"{config.id}: {exc}") from exc
+            warnings.warn(f"{config.id}: {exc}; displaying raw statistics", UserWarning)
+            stats.update(fit_success=False, fit_model=config.fit["model"],
+                         fit_error=str(exc), statistics_source="raw_fallback")
+            # An explicit fit-only template must never label raw values as fitted.
+            prefix = config.label or config.id
+            label = f"{prefix}: N={stats['entries']}, μ={stats['mean']:.3g}, σ={stats['sigma']:.3g} (raw; fit failed)"
+            resolved = replace(config, label=label, options={**config.options, "label": label})
+            return replace(resolved, statistics=False, label_template=None, fit=None), stats
+        stats.update(result)
+        stats.update(mean=result["fit_mean"], sigma=result["fit_sigma"],
+                     statistics_source="fit")
     fields = {**metadata, **stats, "label": config.label or config.id,
               "id": config.id}
     if config.label_template is not None:
@@ -48,12 +68,12 @@ def resolve_histogram_label(config, data, metadata):
         resolved = replace(config, label=label, options={**config.options, "label": label})
     else:
         resolved = config
-    return replace(resolved, statistics=False, label_template=None), stats
+    return replace(resolved, statistics=False, label_template=None, fit=None), stats
 
 
 def draw_histogram(fig, ax, data, config):
     # Direct callers retain the same label behavior as the render pipeline.
-    if config.statistics or config.label_template is not None:
+    if config.statistics or config.label_template is not None or config.fit is not None:
         config, _ = resolve_histogram_label(config, data, {})
     return draw_histogram_1d(ax, data, config.artist_options())
 

@@ -17,6 +17,7 @@ class DatasetConfig:
     options: dict = field(default_factory=dict)
     statistics: bool = False
     label_template: str | None = None
+    fit: dict | None = None
 
     @classmethod
     def from_mapping(cls, dataset, figure, style):
@@ -42,8 +43,14 @@ class DatasetConfig:
         template = dataset.get("label_template", figure.get("label_template"))
         if template is not None and not isinstance(template, str):
             raise ValueError("label_template must be a string")
+        fit = dataset.get("fit", figure.get("fit"))
+        if fit is not None:
+            if kind != "histogram_1d":
+                raise ValueError("fit is supported only for histogram_1d")
+            from .fitting import validate_fit_config
+            fit = validate_fit_config(fit)
         return cls(str(dataset.get("id", "")), kind, deepcopy(source), label,
-                   deepcopy(dataset.get("axes", {})), deepcopy(options), statistics, template)
+                   deepcopy(dataset.get("axes", {})), deepcopy(options), statistics, template, deepcopy(fit))
 
     def artist_options(self):
         return deepcopy(self.options)
