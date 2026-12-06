@@ -47,8 +47,8 @@ MODELS = {"gaussian": fit_gaussian}
 
 
 def validate_fit_config(config):
-    if not isinstance(config, dict) or set(config) - {"model", "range", "on_failure"}:
-        raise ValueError("fit requires a mapping with model, optional range and on_failure")
+    if not isinstance(config, dict) or set(config) - {"model", "range", "on_failure", "draw", "points", "style", "legend"}:
+        raise ValueError("fit requires a mapping with supported model and drawing options")
     model = config.get("model")
     if not isinstance(model, str) or model not in MODELS:
         raise ValueError(f"Unsupported fit model: {model}")
@@ -62,7 +62,29 @@ def validate_fit_config(config):
                 not np.isfinite(limits).all() or limits[0] >= limits[1]):
             raise ValueError("fit.range must contain two increasing finite numbers")
         limits = [float(v) for v in limits]
-    return {"model": model, "range": limits, "on_failure": failure}
+    draw = config.get("draw", False)
+    points = config.get("points", 400)
+    style = config.get("style", {})
+    legend = config.get("legend", {})
+    if not isinstance(draw, bool):
+        raise ValueError("fit.draw must be boolean")
+    if isinstance(points, bool) or not isinstance(points, int) or not 2 <= points <= 100000:
+        raise ValueError("fit.points must be an integer between 2 and 100000")
+    if not isinstance(style, dict) or set(style) - {"color", "linestyle", "linewidth", "alpha", "zorder"}:
+        raise ValueError("fit.style supports color, linestyle, linewidth, alpha and zorder")
+    if not isinstance(legend, dict) or set(legend) - {"show", "label"}:
+        raise ValueError("fit.legend requires a mapping with show and optional label")
+    show = legend.get("show", False)
+    label = legend.get("label", "{label} fit")
+    if not isinstance(show, bool) or not isinstance(label, str):
+        raise ValueError("fit.legend.show must be boolean and label must be a string")
+    from string import Formatter
+    for _, name, spec, conversion in Formatter().parse(label):
+        if name is not None and (name not in ("label", "id") or spec or conversion):
+            raise ValueError("fit.legend.label supports only {label} and {id}")
+    return {"model": model, "range": limits, "on_failure": failure,
+            "draw": draw, "points": points, "style": dict(style),
+            "legend": {"show": show, "label": label}}
 
 
 def fit_histogram(data, config, options):
@@ -71,6 +93,13 @@ def fit_histogram(data, config, options):
         raise ValueError("Fits require raw unweighted noncumulative 1D histograms")
     counts, edges = np.histogram(data["x"], bins=options.get("bins", 10),
                                  range=options.get("range"))
+    widths = np.diff(edges)
+    uniform = bool(np.allclose(widths, widths[0], rtol=1e-7, atol=0))
+    if config["draw"]:
+        if not uniform:
+            raise ValueError("Fit curve drawing requires uniform histogram bins")
+        if options.get("stacked", False) or options.get("bottom") is not None:
+            raise ValueError("Fit curves do not support stacked histograms or bottom offsets")
     centers = (edges[:-1] + edges[1:]) / 2
     selected = np.ones(len(counts), dtype=bool)
     if config["range"] is not None:
@@ -84,4 +113,28 @@ def fit_histogram(data, config, options):
     return {**result, "fit_success": True, "fit_model": config["model"],
             "fit_method": "integrated_bin_count_least_squares",
             "fit_entries": int(y.sum()), "fit_bins": len(y),
-            "fit_bin_min": float(lo[0]), "fit_bin_max": float(hi[-1])}
+            "fit_bin_min": float(lo[0]), "fit_bin_max": float(hi[-1]),
+            "fit_bin_width": float(widths[0]) if uniform else None,
+            "fit_histogram_entries": int(counts.sum())}
+
+
+def gaussian_curve(x, result, *, density=False):
+    """Continuous expected count in a sliding bin of the actual bin width."""
+    width = result["fit_bin_width"]
+    if width is None:
+        raise ValueError("Fit curve drawing requires uniform histogram bins")
+    y = gaussian_counts((x - width / 2, x + width / 2),
+                        result["fit_amplitude"], result["fit_mean"], result["fit_sigma"])
+    if density:
+        y = y / (result["fit_histogram_entries"] * width)
+    return y
+
+
+CURVES = {"gaussian": gaussian_curve}
+
+
+def evaluate_fit_curve(result, config, options):
+    """Evaluate the successful model only over its selected bin interval."""
+    x = np.linspace(result["fit_bin_min"], result["fit_bin_max"], config["points"])
+    y = CURVES[result["fit_model"]](x, result, density=options.get("density", False))
+    return x, y

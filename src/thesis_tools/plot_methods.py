@@ -36,6 +36,7 @@ def resolve_histogram_label(config, data, metadata):
     """Resolve explicit templates first; preserve existing automatic labels."""
     from dataclasses import replace
     stats = histogram_statistics(data) if config.statistics or config.fit is not None else {}
+    result = None
     if config.fit is not None:
         from .fitting import fit_histogram, FitError
         import warnings
@@ -68,14 +69,38 @@ def resolve_histogram_label(config, data, metadata):
         resolved = replace(config, label=label, options={**config.options, "label": label})
     else:
         resolved = config
-    return replace(resolved, statistics=False, label_template=None, fit=None), stats
+    draw_options = None
+    if result is not None and config.fit["draw"]:
+        draw_options = dict(config.fit)
+        legend = config.fit["legend"]
+        draw_options["legend_label"] = (legend["label"].format(label=config.label or config.id,
+                                                              id=config.id)
+                                        if legend["show"] else "_nolegend_")
+    return replace(resolved, statistics=False, label_template=None, fit=None,
+                   fit_result=result, fit_draw_options=draw_options), stats
 
 
 def draw_histogram(fig, ax, data, config):
     # Direct callers retain the same label behavior as the render pipeline.
     if config.statistics or config.label_template is not None or config.fit is not None:
         config, _ = resolve_histogram_label(config, data, {})
-    return draw_histogram_1d(ax, data, config.artist_options())
+    options = config.artist_options()
+    artist = draw_histogram_1d(ax, data, options)
+    if config.fit_result is not None and config.fit_draw_options is not None:
+        from .fitting import evaluate_fit_curve
+        draw = config.fit_draw_options
+        x, y = evaluate_fit_curve(config.fit_result, draw, options)
+        # ax.hist returns (counts, edges, patches). Use the actual histogram
+        # color, including automatic Matplotlib color cycling.
+        patch = artist[2][0]
+        color = patch.get_edgecolor() if options.get("histtype", "bar") == "step" else patch.get_facecolor()
+        style = {"color": color, "linestyle": "--", "linewidth": 1.8,
+                 "zorder": 3, **draw["style"], "label": draw["legend_label"]}
+        if options.get("orientation", "vertical") == "horizontal":
+            ax.plot(y, x, **style)
+        else:
+            ax.plot(x, y, **style)
+    return artist
 
 
 def draw_histogram2d(fig, ax, data, config):

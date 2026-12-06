@@ -18,6 +18,8 @@ class DatasetConfig:
     statistics: bool = False
     label_template: str | None = None
     fit: dict | None = None
+    fit_result: dict | None = None
+    fit_draw_options: dict | None = None
 
     @classmethod
     def from_mapping(cls, dataset, figure, style):

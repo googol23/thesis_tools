@@ -174,7 +174,7 @@ Only raw, unweighted, noncumulative 1D histograms are supported. Density
 histograms may be displayed, but the fit still uses raw bin counts.
 There must be at least four selected bins and three occupied bins.
 The fit is not a goodness-of-fit test or an uncertainty estimate for a
-non-Gaussian distribution. The fitted curve is not drawn in this version.
+non-Gaussian distribution. Fit curves can optionally be drawn as described below.
 
 With statistics enabled, mean/sigma refer to fitted parameters; raw_mean,
 raw_sigma, fit_mean, fit_sigma, fit_amplitude, fit_entries, fit_bins and
@@ -184,3 +184,37 @@ fit bin interval, method, model and SciPy version are saved in provenance.
 By default a failed fit raises an error. on_failure: raw instead warns and
 uses a clearly marked raw-statistics label (ignoring the custom template on
 failure); it never substitutes raw values into fit_mean or fit_sigma.
+
+
+### Draw the fitted model
+
+```yaml
+fit:
+  model: gaussian
+  range: null
+  on_failure: error
+  draw: true
+  points: 400
+  style:
+    linestyle: '--'
+    linewidth: 1.8
+    alpha: 0.9
+  legend:
+    show: false
+    label: '{label} fit'
+```
+
+Drawing is opt-in (draw defaults to false), preserving existing figures.
+The line inherits the actual histogram color unless fit.style.color is
+specified. A separate legend entry is opt-in; its label accepts {label}
+(the original dataset label) and {id}. The model is evaluated over the
+selected bin interval, with the expected count integrated over a sliding
+window of the actual bin width. At bin centers this matches the fitted
+count model exactly. For density histograms, divide by the total in-range
+count times bin width, not the number of fitted entries. Uniform bins are
+required for drawing; nonuniform bins remain supported for fitting alone.
+Horizontal histograms are supported. Stacked histograms and bottom offsets
+are not supported for fit overlays. Failed fits with raw fallback do not
+draw a curve. The same fitted parameters are used for both label and line,
+without a second optimization. Bin width and total histogram entries are
+recorded in provenance.

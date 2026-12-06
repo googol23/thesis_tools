@@ -83,3 +83,25 @@ def test_prebinned_and_weighted_rejected():
                  {"x": np.array([1., 2.]), "weights": np.array([1., 1.])}):
         with pytest.raises(ValueError, match="raw unweighted"):
             fit_histogram(data, {"model": "gaussian"}, {})
+
+
+def gaussian_curve(x, result, *, density=False):
+    """Continuous expected count in a sliding bin of the actual bin width."""
+    width = result["fit_bin_width"]
+    if width is None:
+        raise ValueError("Fit curve drawing requires uniform histogram bins")
+    y = gaussian_counts((x - width / 2, x + width / 2),
+                        result["fit_amplitude"], result["fit_mean"], result["fit_sigma"])
+    if density:
+        y = y / (result["fit_histogram_entries"] * width)
+    return y
+
+
+CURVES = {"gaussian": gaussian_curve}
+
+
+def evaluate_fit_curve(result, config, options):
+    """Evaluate the successful model only over its selected bin interval."""
+    x = np.linspace(result["fit_bin_min"], result["fit_bin_max"], config["points"])
+    y = CURVES[result["fit_model"]](x, result, density=options.get("density", False))
+    return x, y
