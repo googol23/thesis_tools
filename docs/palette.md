@@ -18,8 +18,20 @@ palette:
     - '#0072B2'
 ```
 
-Set color_role: n_side or color_role: p_side on a dataset and remove its
-explicit style.color (and explicit scatter face/edge colors if applicable).
+Replace the explicit color inside each dataset's style mapping with
+color_role, preserving all other cosmetics:
+
+```yaml
+style:
+  color_role: n_side
+  linewidth: 2
+```
+
+Use p_side for the red p-side. Remove explicit scatter face/edge colors
+if they would override the role; facecolors: none remains supported.
+The legacy dataset-level color_role is still accepted. A nested role
+takes precedence over the legacy key (including null to disable it).
+The semantic key is removed before passing artist options to Matplotlib.
 Explicit dataset color overrides the role; roles override inherited
 generic colors. Inherited colors remain unchanged when no role is given.
 Uncolored line, scatter, errorbar and 1D histogram datasets use the

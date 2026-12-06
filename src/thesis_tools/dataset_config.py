@@ -37,14 +37,18 @@ class DatasetConfig:
         source = merge(figure.get("source_defaults", {}), source)
         options = merge(style.get("plot_types", {}).get(kind, {}),
                         figure.get("parameters", {}))
-        options = merge(options, dataset.get("style", {}))
-        role = dataset.get("color_role")
+        local_style = dataset.get("style", {})
+        if not isinstance(local_style, dict):
+            raise ValueError("Dataset style must be a mapping")
+        local_style = dict(local_style)
+        # Keep semantic controls separate from Matplotlib artist kwargs.
+        role = local_style.pop("color_role", dataset.get("color_role"))
+        options = merge(options, local_style)
         if role is not None:
             if not isinstance(role, str) or not role.strip():
                 raise ValueError("color_role must be a nonempty string")
             if kind not in ("line", "scatter", "errorbar", "histogram_1d"):
                 raise ValueError("color_role requires a single-color dataset")
-        local_style = dataset.get("style", {})
         # A semantic role overrides inherited generic colors but never a
         # dataset's explicit color (including scatter face/edge controls).
         from .palette import has_explicit_color

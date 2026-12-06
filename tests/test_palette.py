@@ -65,11 +65,11 @@ def test_render_mixed_and_fit(tmp_path, monkeypatch):
     (tmp_path / "xy.csv").write_text("x,y\n0,1\n1,2\n")
     figure = {"type": "histogram_1d", "output": "palette.png",
               "datasets": [
-                  {"id": "p", "label": "p", "color_role": "p_side",
-                   "source": {"file": "samples.npy"}, "style": {"histtype": "step", "bins": 40},
+                  {"id": "p", "label": "p",
+                   "source": {"file": "samples.npy"}, "style": {"color_role": "p_side", "histtype": "step", "bins": 40},
                    "fit": {"model": "gaussian", "draw": True}},
                   {"id": "line", "type": "line", "source": {"file": "xy.csv", "columns": {"x": "x", "y": "y"}}},
-                  {"id": "n", "type": "scatter", "color_role": "n_side",
+                  {"id": "n", "type": "scatter", "style": {"color_role": "n_side"},
                    "source": {"file": "xy.csv", "columns": {"x": "x", "y": "y"}}},
                   {"id": "extra", "type": "scatter",
                    "source": {"file": "xy.csv", "columns": {"x": "x", "y": "y"}}}]}
@@ -86,3 +86,29 @@ def test_render_mixed_and_fit(tmp_path, monkeypatch):
     record = json.loads(output.with_name(output.name + ".json").read_text())
     values = [d["values"] for d in record["extraction_metadata"]["datasets"]]
     assert [d["resolved_color"] for d in values] == ["tab:red", "#009E73", "tab:blue", "#E69F00"]
+
+
+def test_nested_color_role_and_explicit_override():
+    dataset = {"style": {"color_role": "n_side", "linewidth": 2}}
+    result = configs([dataset, {}, {"style": {"color_role": "p_side", "color": "black"}},
+                      {"color_role": "p_side"}, {}])
+    assert [c.options["color"] for c in result] == [
+        "tab:blue", "#009E73", "black", "tab:red", "#E69F00"]
+    assert result[0].options["linewidth"] == 2
+    assert all("color_role" not in c.artist_options() for c in result)
+    assert dataset["style"]["color_role"] == "n_side"
+
+
+def test_nested_role_precedence_and_null():
+    result = configs([{"color_role": "p_side", "style": {"color_role": "n_side"}},
+                      {"color_role": "p_side", "style": {"color_role": None}}])
+    assert [c.options["color"] for c in result] == ["tab:blue", "#009E73"]
+
+
+def test_nested_hollow_scatter_and_invalid_role():
+    result = configs([{"type": "scatter", "style": {"color_role": "p_side", "facecolors": "none"}}])
+    assert result[0].options == {"facecolors": "none", "edgecolors": "tab:red"}
+    with pytest.raises(ValueError, match="unknown color_role"):
+        configs([{"style": {"color_role": "unknown"}}])
+    with pytest.raises(ValueError, match="single-color dataset"):
+        configs([{"type": "heatmap", "style": {"color_role": "n_side"}}])
