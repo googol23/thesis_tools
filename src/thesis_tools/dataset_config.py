@@ -20,6 +20,8 @@ class DatasetConfig:
     fit: dict | None = None
     fit_result: dict | None = None
     fit_draw_options: dict | None = None
+    color_role: str | None = None
+    color_source: str | None = None
 
     @classmethod
     def from_mapping(cls, dataset, figure, style):
@@ -36,6 +38,24 @@ class DatasetConfig:
         options = merge(style.get("plot_types", {}).get(kind, {}),
                         figure.get("parameters", {}))
         options = merge(options, dataset.get("style", {}))
+        role = dataset.get("color_role")
+        if role is not None:
+            if not isinstance(role, str) or not role.strip():
+                raise ValueError("color_role must be a nonempty string")
+            if kind not in ("line", "scatter", "errorbar", "histogram_1d"):
+                raise ValueError("color_role requires a single-color dataset")
+        local_style = dataset.get("style", {})
+        # A semantic role overrides inherited generic colors but never a
+        # dataset's explicit color (including scatter face/edge controls).
+        from .palette import has_explicit_color
+        if has_explicit_color(kind, local_style):
+            color_source = "explicit"
+        elif role is not None:
+            color_source = "semantic"
+        elif has_explicit_color(kind, options):
+            color_source = "inherited"
+        else:
+            color_source = None
         label = dataset.get("label", options.get("label"))
         if label is not None:
             options["label"] = label
@@ -52,7 +72,8 @@ class DatasetConfig:
             from .fitting import validate_fit_config
             fit = validate_fit_config(fit)
         return cls(str(dataset.get("id", "")), kind, deepcopy(source), label,
-                   deepcopy(dataset.get("axes", {})), deepcopy(options), statistics, template, deepcopy(fit))
+                   deepcopy(dataset.get("axes", {})), deepcopy(options), statistics, template, deepcopy(fit),
+                   color_role=role, color_source=color_source)
 
     def artist_options(self):
         return deepcopy(self.options)

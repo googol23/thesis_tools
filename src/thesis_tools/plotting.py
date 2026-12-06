@@ -13,6 +13,7 @@ from .generators import draw_generator
 from .dataset_config import DatasetConfig, PLOT_TYPES
 from .plot_methods import draw_dataset, resolve_histogram_label
 from .validation import validate_dataset
+from .palette import resolve_palette, assign_colors, palette_rcparams, color_metadata
 from .provenance import manifest, write_manifest
 
 TYPES = PLOT_TYPES | {'python'}
@@ -44,7 +45,8 @@ def render(figure, project, *, overwrite=False, dry_run=False):
         raise ValueError("Python generators use generator.inputs instead of datasets")
     if kind != "python" and not datasets:
         raise ValueError("At least one dataset is required")
-    configs = [DatasetConfig.from_mapping(ds, figure, style) for ds in datasets]
+    palette = resolve_palette(style)
+    configs = assign_colors([DatasetConfig.from_mapping(ds, figure, style) for ds in datasets], palette)
     context = ExtractionContext()
     loaded = []
     for index, cfg in enumerate(configs):
@@ -76,9 +78,11 @@ def render(figure, project, *, overwrite=False, dry_run=False):
         else:
             cfg = cfg.resolve_label({**fields, "label": cfg.label or cfg.id, "id": cfg.id})
         context.record_metadata("resolved_label", cfg.label)
+        for name, value in color_metadata(cfg).items():
+            context.record_metadata(name, value)
         resolved.append((cfg, data))
     loaded = resolved
-    with plt.rc_context(style.get("rcParams", {})):
+    with plt.rc_context(palette_rcparams(style, palette)):
         fig, ax = plt.subplots(**style.get("figure", {}))
         try:
             if kind == "python":

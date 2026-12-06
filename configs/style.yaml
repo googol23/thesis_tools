@@ -29,3 +29,16 @@ plot_types:
 export:
   bbox_inches: tight
   dpi: 450
+palette:
+  semantic:
+    n_side: 'tab:blue'
+    p_side: 'tab:red'
+  cycle:
+    - '#009E73'
+    - '#E69F00'
+    - '#CC79A7'
+    - '#56B4E9'
+    - '#D55E00'
+    - '#F0E442'
+    - '#000000'
+    - '#0072B2'
