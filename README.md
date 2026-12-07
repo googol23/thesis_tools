@@ -186,3 +186,5 @@ Standard plot methods consume a shared `DatasetConfig`. See [dataset configurati
 See [IV histogram overlays](docs/iv-histograms.md) for directory extractors, shared histogram bins and statistical legends.
 
 See [shared scientific libraries](docs/shared-library.md) and [dataset configuration](docs/dataset-config.md) for per-render caching and dynamic labels.
+
+See [native CSV and tabular row filters](docs/csv-filters.md) for selecting datasets from a shared source table without Python extractors.
