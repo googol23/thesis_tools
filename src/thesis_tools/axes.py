@@ -16,6 +16,9 @@ def configure_axes(ax, settings):
         scale = options.get(f"{axis}scale", getattr(ax, f"get_{axis}scale")())
         if scale != "linear":
             raise ValueError(f"{axis}_major_step requires a linear axis")
+    # Equal data-unit scaling should preserve view limits by default.
+    if "aspect" in options and options["aspect"] == "equal":
+        options.setdefault("adjustable", "box")
     ax.set(**options)
     for axis, step in steps.items():
         if step is not None:

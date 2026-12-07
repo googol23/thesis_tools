@@ -6,6 +6,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from .config import merge, safe_output
 from .axes import configure_axes
+from .overlays import draw_overlays, validate_overlays
 from .data import load_dataset
 from .extraction_context import ExtractionContext
 from .static_images import IMAGE_TYPES, prepare_image
@@ -45,6 +46,8 @@ def render(figure, project, *, overwrite=False, dry_run=False):
         raise ValueError("Python generators use generator.inputs instead of datasets")
     if kind != "python" and not datasets:
         raise ValueError("At least one dataset is required")
+    overlays = figure.get("overlays", [])
+    validate_overlays(overlays)
     palette = resolve_palette(style)
     configs = assign_colors([DatasetConfig.from_mapping(ds, figure, style) for ds in datasets], palette)
     context = ExtractionContext()
@@ -100,6 +103,7 @@ def render(figure, project, *, overwrite=False, dry_run=False):
                             raise ValueError(f"Conflicting dataset {key}; specify figure axes")
                         axes[key] = value
                 configure_axes(ax, merge(axes, figure.get("axes", {})))
+            draw_overlays(ax, overlays)
             if ax.get_legend() is None and ax.get_legend_handles_labels()[0]:
                 legend = merge(style.get("legend", {}), profile.get("legend", {})) if kind == "python" else style.get("legend", {})
                 ax.legend(**merge(legend, figure.get("legend", {})))
