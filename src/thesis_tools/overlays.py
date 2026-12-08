@@ -3,7 +3,8 @@ import math
 from matplotlib.lines import Line2D
 
 FIELDS = {"line": {"slope", "intercept"}, "vline": {"x"},
-          "hline": {"y"}, "segment": {"start", "end"}}
+          "hline": {"y"}, "segment": {"start", "end"},
+          "box": {"start", "end"}}
 
 
 def _number(value, name):
@@ -47,6 +48,11 @@ def validate_overlays(overlays):
                 geometry[key] = _number(value, key)
         if kind == "segment" and geometry["start"] == geometry["end"]:
             raise ValueError("Overlay segment endpoints must differ")
+        if kind == "box":
+            x0, y0 = geometry["start"]
+            x1, y1 = geometry["end"]
+            if x0 == x1 or y0 == y1:
+                raise ValueError("Overlay box must have nonzero width and height")
         result.append((kind, geometry, options))
     return result
 
@@ -57,6 +63,13 @@ def draw_overlays(ax, overlays):
     if any(kind == "line" for kind, _, _ in specs) and (
             ax.get_xscale() != "linear" or ax.get_yscale() != "linear"):
         raise ValueError("Slope/intercept overlays require linear axes")
+    for kind, geometry, _ in specs:
+        if kind == "box":
+            x0, y0 = geometry["start"]
+            x1, y1 = geometry["end"]
+            if ((ax.get_xscale() == "log" and min(x0, x1) <= 0) or
+                    (ax.get_yscale() == "log" and min(y0, y1) <= 0)):
+                raise ValueError("Overlay box coordinates must be positive on logarithmic axes")
     # Resolve pending autoscaling from scientific datasets before adding artists.
     xlim, ylim = ax.get_xlim(), ax.get_ylim()
     data_lim = ax.dataLim.frozen()
@@ -70,6 +83,12 @@ def draw_overlays(ax, overlays):
                 artist = ax.axvline(g["x"], **style)
             elif kind == "hline":
                 artist = ax.axhline(g["y"], **style)
+            elif kind == "box":
+                x0, y0 = g["start"]
+                x1, y1 = g["end"]
+                artist = Line2D([x0, x1, x1, x0, x0],
+                                [y0, y0, y1, y1, y0], **style)
+                ax.add_line(artist)
             else:
                 artist = Line2D([g["start"][0], g["end"][0]],
                                 [g["start"][1], g["end"][1]], **style)
