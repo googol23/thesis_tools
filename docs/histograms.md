@@ -218,3 +218,46 @@ are not supported for fit overlays. Failed fits with raw fallback do not
 draw a curve. The same fitted parameters are used for both label and line,
 without a second optimization. Bin width and total histogram entries are
 recorded in provenance.
+
+
+## Stored ROOT canvas export
+
+When a displayed histogram is a canvas primitive rather than a top-level
+ROOT key, set `source.canvas` to the stored TCanvas key and `source.object`
+to the primitive name. This explicitly requests an automatic temporary ROOT
+export during render/validate, using PyROOT followed by the existing Uproot
+adapter. Each file/canvas pair is exported once per figure, and the temporary
+file is removed after reading. The YAML and manifest retain the original
+source file, canvas and object, and the manifest records the export mode and
+ROOT/Uproot versions. Without canvas, the existing Uproot path is unchanged.
+
+Install the root extra and initialize a compatible CERN ROOT environment
+so both `import ROOT` and `import uproot` work in the same interpreter.
+Only direct TH1/TH2 primitives are exported; nested pads, graphs and duplicate
+primitive names are not supported. The original file is never modified.
+
+```yaml
+source_defaults:
+  format: root
+  file: original.root
+  canvas: stored_canvas
+datasets:
+  - type: scatter
+    source:
+      object: h_med_even
+      drop_zero_bins: true
+```
+
+The optional boolean drop_zero_bins removes exactly zero-valued regular TH1
+bins from scatter/line data only, preserving the original x coordinates.
+It defaults to false. It is not appropriate when zeros are real measurements.
+All-zero selections raise an error; omit empty datasets.
+
+To keep a standalone export for inspection instead of the temporary one:
+
+```bash
+python -m thesis_tools.root_canvas original.root --canvas stored_canvas --output exported.root
+```
+
+The explicit export refuses to overwrite an existing file. For reproducible
+automatic extraction, keep the original file and canvas in the figure YAML.

@@ -84,6 +84,8 @@ def load_dataset(source, root, *, kind=None, project=None, context=None):
     fields = source.get("columns", {})
     if "filters" in source and fmt not in TABULAR_FORMATS:
         raise ValueError("source.filters is supported only for CSV/TSV/TXT/DAT tables")
+    if fmt != "root" and ("canvas" in source or "drop_zero_bins" in source):
+        raise ValueError("source.canvas and drop_zero_bins require ROOT format")
     if fmt == "python":
         return extract_dataset(path, source, project, context=context)
     if fmt == "ascii":
@@ -108,18 +110,48 @@ def load_dataset(source, root, *, kind=None, project=None, context=None):
             return {key: np.asarray(raw[name]) for key, name in (fields or {"x": source["path"]}).items()}
     if fmt == "root":
         import uproot
-        with uproot.open(path) as raw:
-            object_path = source.get("object", source.get("path"))
-            if not isinstance(object_path, str) or not object_path:
-                raise ValueError("ROOT source requires a histogram object path")
-            data = load_root_histogram(raw[object_path])
-            if kind in ("scatter", "line") and "edges" in data:
-                # A TH1 may store measurements per channel rather than counts.
-                # Validate the original bins before converting to XY points.
-                from .validation import validate_dataset
-                data = validate_dataset("histogram_1d", data)
-                edges = data["edges"].astype(float)
-                return {"x": edges[:-1] + np.diff(edges) / 2,
-                        "y": data["values"]}
-            return data
+        object_path = source.get("object", source.get("path"))
+        if not isinstance(object_path, str) or not object_path:
+            raise ValueError("ROOT source requires a histogram object path")
+        drop = source.get("drop_zero_bins", False)
+        if not isinstance(drop, bool):
+            raise ValueError("ROOT source.drop_zero_bins must be boolean")
+        if drop and kind not in ("scatter", "line"):
+            raise ValueError("drop_zero_bins requires ROOT TH1 scatter or line data")
+        if "canvas" in source:
+            from .root_canvas import load_canvas_histograms
+            canvas = source["canvas"]
+            if not isinstance(canvas, str) or not canvas.strip():
+                raise ValueError("ROOT source.canvas must be a nonempty string")
+            key = ("root_canvas_export", str(path.resolve()), canvas)
+            factory = lambda: load_canvas_histograms(path, canvas)
+            objects, info = context.get_or_compute(key, factory) if context is not None else factory()
+            if object_path not in objects:
+                raise ValueError(f"Histogram {object_path!r} not found in ROOT canvas {canvas!r}")
+            data = objects[object_path]
+            if context is not None:
+                context.record_metadata("root_canvas_export", {
+                    "canvas": canvas, "object": object_path, "mode": "temporary",
+                    "root_version": info["root_version"], "uproot_version": uproot.__version__})
+        else:
+            with uproot.open(path) as raw:
+                data = load_root_histogram(raw[object_path])
+        if kind in ("scatter", "line") and "edges" in data:
+            from .validation import validate_dataset
+            data = validate_dataset("histogram_1d", data)
+            edges = data["edges"].astype(float)
+            x, y = edges[:-1] + np.diff(edges) / 2, data["values"]
+            if drop:
+                mask = y != 0
+                if not mask.any():
+                    raise ValueError("No nonzero ROOT histogram bins remain")
+                if context is not None:
+                    context.record_metadata("root_bin_selection", {
+                        "drop_zero_bins": True, "total_bins": len(y),
+                        "selected_bins": int(mask.sum())})
+                x, y = x[mask], y[mask]
+            return {"x": x, "y": y}
+        if drop:
+            raise ValueError("drop_zero_bins requires a ROOT TH1 histogram")
+        return data
     raise ValueError(f"Unsupported data format: {fmt}")
