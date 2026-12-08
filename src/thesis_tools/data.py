@@ -78,6 +78,26 @@ def _filtered_table(path, delimiter, fields, filters, context):
     return {key: np.asarray(values, dtype=float) for key, values in selected.items()}
 
 
+def load_ascii_xy(path, source, kind):
+    """Select zero-based numeric columns, including negative indices from the end."""
+    fields = source.get("columns", {})
+    allowed = {"x", "y", "xerr", "yerr"} if kind == "errorbar" else {"x", "y"}
+    if (not isinstance(fields, dict) or not {"x", "y"} <= fields.keys()
+            or set(fields) - allowed or any(type(i) is not int for i in fields.values())):
+        raise ValueError("ASCII XY columns must map x and y (and optional errorbar errors) to integer indices")
+    skiprows = source.get("skiprows", 0)
+    if type(skiprows) is not int or skiprows < 0:
+        raise ValueError("ASCII skiprows must be a nonnegative integer")
+    delimiter = source.get("delimiter")
+    if delimiter is not None and (not isinstance(delimiter, str) or len(delimiter) != 1):
+        raise ValueError("ASCII delimiter must be null (whitespace) or a single character")
+    table = np.loadtxt(path, delimiter=delimiter, skiprows=skiprows,
+                       usecols=tuple(fields.values()), ndmin=2)
+    if not table.size or not np.isfinite(table).all():
+        raise ValueError("ASCII XY requires nonempty finite selected columns")
+    return {name: table[:, i] for i, name in enumerate(fields)}
+
+
 def load_dataset(source, root, *, kind=None, project=None, context=None):
     path = Path(root) / source["file"]
     fmt = source.get("format", path.suffix.lower().lstrip("."))
@@ -89,6 +109,8 @@ def load_dataset(source, root, *, kind=None, project=None, context=None):
     if fmt == "python":
         return extract_dataset(path, source, project, context=context)
     if fmt == "ascii":
+        if kind in ("line", "scatter", "errorbar"):
+            return load_ascii_xy(path, source, kind)
         return load_ascii_histogram(path, source, kind)
     if fmt in ("csv", "tsv", "txt", "dat"):
         delimiter = source.get("delimiter", {"csv": ",", "tsv": "\t"}.get(fmt))

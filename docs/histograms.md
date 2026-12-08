@@ -288,3 +288,28 @@ writes TF1 objects, but the numerical adapter currently supports constant
 TF1 only through a canvas; nonconstant or non-formula-backed functions
 are rejected when selected, not evaluated. Histogram extraction is
 unchanged. No arbitrary function evaluation is performed.
+
+
+## ASCII numerical XY tables
+
+For line, scatter and errorbar datasets, use format: ascii with integer
+column indices. Indices start at zero; negative indices count from the
+end of each row. Only selected columns need to be numeric. The default
+delimiter is whitespace (null); specify a single character for other
+separators. skiprows skips physical header lines and defaults to zero.
+Rows retain their input order; no sorting, scaling or normalization is
+performed. Errorbar datasets may also select xerr and yerr columns.
+
+```yaml
+type: line
+datasets:
+  - source:
+      format: ascii
+      file: reference.txt
+      skiprows: 1
+      columns:
+        x: 0
+        y: -1
+```
+
+Pre-binned ASCII histogram behavior is unchanged.
