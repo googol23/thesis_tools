@@ -313,3 +313,28 @@ datasets:
 ```
 
 Pre-binned ASCII histogram behavior is unchanged.
+
+
+## XY unit conversions
+
+For line, scatter and errorbar datasets, source.scale accepts positive
+finite numeric x and/or y multiplication factors. It applies after source
+extraction, regardless of format (including Python extractors and ROOT
+XY data). Corresponding xerr/yerr arrays are scaled by the same factors.
+Original data and cached arrays are not modified. The effective factors
+are recorded in extraction metadata. Use source_defaults.scale for a
+figure-wide conversion, and override individual factors with 1 to disable
+that conversion for a dataset.
+
+```yaml
+source_defaults:
+  scale:
+    y: 1.0e+6
+axes:
+  ylabel: 'Leakage current [$\mu$A]'
+```
+
+Axis limits, tick spacing and overlay coordinates must be expressed in
+the converted units. Extractor-provided metadata is not automatically
+converted; its fields may represent other quantities. Histogram and
+heatmap scaling are not supported by this option.

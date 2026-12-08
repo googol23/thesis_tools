@@ -99,6 +99,33 @@ def load_ascii_xy(path, source, kind):
 
 
 def load_dataset(source, root, *, kind=None, project=None, context=None):
+    """Load a dataset and apply explicit XY unit conversions after extraction."""
+    scale = source.get("scale", {})
+    if not isinstance(scale, dict) or set(scale) - {"x", "y"}:
+        raise ValueError("source.scale must map x and/or y to positive finite factors")
+    for factor in scale.values():
+        if type(factor) not in (int, float) or not math.isfinite(factor) or factor <= 0:
+            raise ValueError("source.scale factors must be positive finite numbers")
+    if scale and kind not in ("line", "scatter", "errorbar"):
+        raise ValueError("source.scale currently supports line, scatter and errorbar datasets")
+    data = _load_dataset(source, root, kind=kind, project=project, context=context)
+    if not scale:
+        return data
+    from .validation import validate_dataset
+    data = validate_dataset(kind, data)
+    result = dict(data)
+    for axis, factor in scale.items():
+        for key in (axis, axis + "err"):
+            if key in data:
+                with np.errstate(over="ignore", invalid="ignore"):
+                    result[key] = data[key].astype(float) * factor
+    result = validate_dataset(kind, result)
+    if context is not None:
+        context.record_metadata("source_scale", scale)
+    return result
+
+
+def _load_dataset(source, root, *, kind=None, project=None, context=None):
     path = Path(root) / source["file"]
     fmt = source.get("format", path.suffix.lower().lstrip("."))
     fields = source.get("columns", {})
