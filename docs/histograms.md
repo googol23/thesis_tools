@@ -317,10 +317,13 @@ Pre-binned ASCII histogram behavior is unchanged.
 
 ## XY unit conversions
 
-For line, scatter and errorbar datasets, source.scale accepts positive
-finite numeric x and/or y multiplication factors. It applies after source
+For line, scatter and errorbar datasets, source.scale accepts finite, nonzero signed
+numeric x and/or y multiplication factors, including compact scientific
+notation such as 1e6, -1e6 and 1e-3 (even when YAML parses them as strings). It applies after source
 extraction, regardless of format (including Python extractors and ROOT
-XY data). Corresponding xerr/yerr arrays are scaled by the same factors.
+XY data). Corresponding xerr/yerr arrays are scaled by the absolute factors.
+Negative factors reflect the coordinates and exchange lower/upper errors
+for asymmetric uncertainties.
 Original data and cached arrays are not modified. The effective factors
 are recorded in extraction metadata. Use source_defaults.scale for a
 figure-wide conversion, and override individual factors with 1 to disable
@@ -329,7 +332,7 @@ that conversion for a dataset.
 ```yaml
 source_defaults:
   scale:
-    y: 1.0e+6
+    y: 1e6
 axes:
   ylabel: 'Leakage current [$\mu$A]'
 ```

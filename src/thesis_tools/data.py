@@ -2,6 +2,7 @@
 from pathlib import Path
 import json
 import math
+import re
 import csv
 import numpy as np
 from .extractors import extract_dataset
@@ -100,12 +101,23 @@ def load_ascii_xy(path, source, kind):
 
 def load_dataset(source, root, *, kind=None, project=None, context=None):
     """Load a dataset and apply explicit XY unit conversions after extraction."""
-    scale = source.get("scale", {})
-    if not isinstance(scale, dict) or set(scale) - {"x", "y"}:
-        raise ValueError("source.scale must map x and/or y to positive finite factors")
-    for factor in scale.values():
-        if type(factor) not in (int, float) or not math.isfinite(factor) or factor <= 0:
-            raise ValueError("source.scale factors must be positive finite numbers")
+    raw_scale = source.get("scale", {})
+    if not isinstance(raw_scale, dict) or set(raw_scale) - {"x", "y"}:
+        raise ValueError("source.scale must map x and/or y to finite nonzero factors")
+    scale = {}
+    for axis, factor in raw_scale.items():
+        # PyYAML may parse compact scientific notation (e.g. -1e6) as text.
+        if isinstance(factor, str) and re.fullmatch(
+                r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?",
+                factor.strip()):
+            factor = float(factor)
+        try:
+            valid = type(factor) in (int, float) and math.isfinite(factor) and factor != 0
+        except OverflowError:
+            valid = False
+        if not valid:
+            raise ValueError("source.scale factors must be finite nonzero numbers")
+        scale[axis] = float(factor)
     if scale and kind not in ("line", "scatter", "errorbar"):
         raise ValueError("source.scale currently supports line, scatter and errorbar datasets")
     data = _load_dataset(source, root, kind=kind, project=project, context=context)
@@ -118,7 +130,14 @@ def load_dataset(source, root, *, kind=None, project=None, context=None):
         for key in (axis, axis + "err"):
             if key in data:
                 with np.errstate(over="ignore", invalid="ignore"):
-                    result[key] = data[key].astype(float) * factor
+                    if key == axis:
+                        result[key] = data[key].astype(float) * factor
+                    else:
+                        errors = data[key].astype(float)
+                        # Asymmetric lower/upper errors exchange sides on reflection.
+                        if factor < 0 and errors.ndim == 2:
+                            errors = errors[::-1]
+                        result[key] = errors * abs(factor)
     result = validate_dataset(kind, result)
     if context is not None:
         context.record_metadata("source_scale", scale)
