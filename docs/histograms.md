@@ -233,7 +233,7 @@ ROOT/Uproot versions. Without canvas, the existing Uproot path is unchanged.
 
 Install the root extra and initialize a compatible CERN ROOT environment
 so both `import ROOT` and `import uproot` work in the same interpreter.
-Only direct TH1/TH2 primitives are exported; nested pads, graphs and duplicate
+Direct TH1/TH2 and TF1 primitives are exported; nested pads, graphs and duplicate
 primitive names are not supported. The original file is never modified.
 
 ```yaml
@@ -261,3 +261,30 @@ python -m thesis_tools.root_canvas original.root --canvas stored_canvas --output
 
 The explicit export refuses to overwrite an existing file. For reproducible
 automatic extraction, keep the original file and canvas in the figure YAML.
+
+
+### Constant TF1 canvas functions as line datasets
+
+A stored formula-backed TF1 of the form [0] (one constant parameter) can
+be selected by its primitive name with dataset type line. Its two endpoint
+coordinates come from GetXmin/GetXmax and GetParameter(0). No values or
+ranges need to be duplicated in YAML. The domain, formula and parameter
+are recorded in extraction metadata. Two adjacent functions remain two
+independent segments; no connecting line is invented.
+
+```yaml
+- type: line
+  label: Sensor reference
+  source:
+    object: f_enc_ana
+  style:
+    color: black
+    linestyle: '--'
+    marker: 'None'
+```
+
+This uses the original source.canvas selection. Standalone export also
+writes TF1 objects, but the numerical adapter currently supports constant
+TF1 only through a canvas; nonconstant or non-formula-backed functions
+are rejected when selected, not evaluated. Histogram extraction is
+unchanged. No arbitrary function evaluation is performed.

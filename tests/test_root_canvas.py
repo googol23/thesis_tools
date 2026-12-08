@@ -71,3 +71,69 @@ def test_standalone_zero_filter(tmp_path):
         load_dataset(source, tmp_path, kind="histogram_1d")
     with pytest.raises(ValueError, match="No nonzero"):
         load_dataset({**source, "object": "empty"}, tmp_path, kind="scatter")
+
+
+def test_constant_function_metadata():
+    from thesis_tools.root_canvas import constant_function_metadata
+    class Function:
+        def GetFormula(self): return True
+        def GetExpFormula(self): return "[p0]"
+        def GetNpar(self): return 1
+        def GetParName(self, i): return "p0"
+        def GetXmin(self): return 12.
+        def GetXmax(self): return 42.
+        def GetParameter(self, i): return 779.8
+    f = Function()
+    assert constant_function_metadata(f) == {
+        "formula": "[p0]", "supported": True, "xmin": 12., "xmax": 42.,
+        "parameters": [779.8]}
+    f.GetExpFormula = lambda: "[p0]*x"
+    assert not constant_function_metadata(f)["supported"]
+
+
+def test_canvas_constant_line(tmp_path, monkeypatch):
+    pytest.importorskip("uproot")
+    from thesis_tools import root_canvas
+    metadata = {"formula": "[p0]", "supported": True, "xmin": 12.,
+                "xmax": 42., "parameters": [779.8]}
+    monkeypatch.setattr(root_canvas, "load_canvas_histograms", lambda *args: (
+        {"f": {"x": np.array([12., 42.]), "y": np.array([779.8, 779.8])}},
+        {"root_version": "test", "functions": {"f": metadata,
+         "unsupported": {"supported": False, "formula": "x"}}}))
+    source = {"file": "a.root", "canvas": "c", "object": "f"}
+    ctx = ExtractionContext()
+    ctx.begin_dataset(0, "reference")
+    result = load_dataset(source, tmp_path, kind="line", context=ctx)
+    np.testing.assert_array_equal(result["x"], [12., 42.])
+    np.testing.assert_array_equal(result["y"], [779.8, 779.8])
+    assert ctx.snapshot()["datasets"][0]["values"]["root_function"] == metadata
+    with pytest.raises(ValueError, match="requires line"):
+        load_dataset(source, tmp_path, kind="scatter", context=ctx)
+    with pytest.raises(ValueError, match="Unsupported TF1"):
+        load_dataset({**source, "object": "unsupported"}, tmp_path, kind="line", context=ctx)
+
+
+def test_real_canvas_tf1(tmp_path):
+    ROOT = pytest.importorskip("ROOT")
+    pytest.importorskip("uproot")
+    ROOT.gROOT.SetBatch(True)
+    path = tmp_path / "function.root"
+    f = ROOT.TFile.Open(str(path), "RECREATE")
+    c = ROOT.TCanvas("c_function_test", "", 300, 300)
+    first = ROOT.TF1("first", "[0]", 0., 40.)
+    first.SetParameter(0, 779.8)
+    first.Draw()
+    second = ROOT.TF1("second", "[0]", 40., 100.)
+    second.SetParameter(0, 1201.7)
+    second.Draw("same")
+    c.Write()
+    c.Close()
+    f.Close()
+    ctx = ExtractionContext()
+    for i, (name, domain, value) in enumerate([
+            ("first", [0., 40.], 779.8), ("second", [40., 100.], 1201.7)]):
+        ctx.begin_dataset(i, name)
+        data = load_dataset({"file": path.name, "canvas": "c_function_test",
+                             "object": name}, tmp_path, kind="line", context=ctx)
+        np.testing.assert_array_equal(data["x"], domain)
+        np.testing.assert_array_equal(data["y"], [value, value])

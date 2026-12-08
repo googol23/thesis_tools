@@ -126,8 +126,16 @@ def load_dataset(source, root, *, kind=None, project=None, context=None):
             key = ("root_canvas_export", str(path.resolve()), canvas)
             factory = lambda: load_canvas_histograms(path, canvas)
             objects, info = context.get_or_compute(key, factory) if context is not None else factory()
+            function = info.get("functions", {}).get(object_path)
+            if function is not None:
+                if not function["supported"]:
+                    raise ValueError(f"Unsupported TF1 {object_path!r}: only formula-backed constants are supported")
+                if kind != "line" or drop:
+                    raise ValueError("ROOT canvas TF1 requires line data without drop_zero_bins")
+                if context is not None:
+                    context.record_metadata("root_function", function)
             if object_path not in objects:
-                raise ValueError(f"Histogram {object_path!r} not found in ROOT canvas {canvas!r}")
+                raise ValueError(f"Object {object_path!r} not found in ROOT canvas {canvas!r}")
             data = objects[object_path]
             if context is not None:
                 context.record_metadata("root_canvas_export", {

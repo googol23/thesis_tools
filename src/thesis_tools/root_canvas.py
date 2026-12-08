@@ -1,13 +1,27 @@
-"""Export stored ROOT canvas histogram primitives without modifying the source."""
+"""Export stored ROOT canvas primitives without modifying the source."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import argparse
+import math
+import numpy as np
 
 SUPPORTED = {"TH" + dim + suffix for dim in "12" for suffix in "CSIFD"}
 
 
+def constant_function_metadata(obj):
+    """Describe a formula-backed constant TF1 without evaluating arbitrary code."""
+    formula = str(obj.GetExpFormula()).strip() if obj.GetFormula() else ""
+    if obj.GetNpar() != 1 or formula not in ("[0]", "[p0]", f"[{obj.GetParName(0)}]"):
+        return {"formula": formula, "supported": False}
+    xmin, xmax, value = float(obj.GetXmin()), float(obj.GetXmax()), float(obj.GetParameter(0))
+    if not all(map(math.isfinite, (xmin, xmax, value))) or xmin >= xmax:
+        return {"formula": formula, "supported": False}
+    return {"formula": formula, "supported": True, "xmin": xmin, "xmax": xmax,
+            "parameters": [value]}
+
+
 def export_canvas(path, canvas_name, output):
-    """Write direct TH1/TH2 primitives to a new ROOT file, preserving their names."""
+    """Write direct TH1/TH2/TF1 primitives to a new ROOT file, preserving their names."""
     if not isinstance(canvas_name, str) or not canvas_name.strip():
         raise ValueError("ROOT source.canvas must be a nonempty string")
     path, output = Path(path).resolve(), Path(output).resolve()
@@ -32,17 +46,20 @@ def export_canvas(path, canvas_name, output):
         if not canvas or not canvas.InheritsFrom("TCanvas"):
             raise ValueError(f"ROOT canvas not found: {canvas_name}")
         objects = {}
+        functions = {}
         for obj in canvas.GetListOfPrimitives():
-            if obj.ClassName() not in SUPPORTED:
+            if obj.ClassName() not in SUPPORTED and obj.ClassName() != "TF1":
                 continue
             name = str(obj.GetName())
             if not name or "/" in name or ";" in name:
                 raise ValueError(f"Unsupported canvas primitive name: {name!r}")
             if name in objects:
-                raise ValueError(f"Duplicate histogram name in canvas: {name}")
+                raise ValueError(f"Duplicate primitive name in canvas: {name}")
             objects[name] = obj
+            if obj.ClassName() == "TF1":
+                functions[name] = constant_function_metadata(obj)
         if not objects:
-            raise ValueError(f"No supported direct TH1/TH2 primitives in canvas: {canvas_name}")
+            raise ValueError(f"No supported direct TH1/TH2/TF1 primitives in canvas: {canvas_name}")
         destination = ROOT.TFile.Open(str(output), "CREATE")
         if not destination or destination.IsZombie():
             raise OSError(f"Cannot create ROOT export: {output}")
@@ -54,7 +71,7 @@ def export_canvas(path, canvas_name, output):
         destination.Close()
         destination = None
         return {"canvas": canvas_name, "objects": list(objects),
-                "root_version": str(ROOT.gROOT.GetVersion())}
+                "root_version": str(ROOT.gROOT.GetVersion()), "functions": functions}
     except Exception:
         if destination:
             destination.Close()
@@ -76,12 +93,17 @@ def load_canvas_histograms(path, canvas_name):
         output = Path(directory) / "canvas.root"
         info = export_canvas(path, canvas_name, output)
         with uproot.open(output) as raw:
-            data = {name: load_root_histogram(raw[name]) for name in info["objects"]}
+            data = {name: load_root_histogram(raw[name]) for name in info["objects"]
+                    if name not in info["functions"]}
+        for name, function in info["functions"].items():
+            if function["supported"]:
+                data[name] = {"x": np.array([function["xmin"], function["xmax"]]),
+                              "y": np.full(2, function["parameters"][0])}
     return data, info
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Export direct TH1/TH2 primitives from a stored ROOT canvas")
+    parser = argparse.ArgumentParser(description="Export direct TH1/TH2/TF1 primitives from a stored ROOT canvas")
     parser.add_argument("file")
     parser.add_argument("--canvas", required=True)
     parser.add_argument("--output", required=True)
