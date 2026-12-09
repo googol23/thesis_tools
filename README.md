@@ -159,6 +159,53 @@ thesis-tools --config integration/project.yaml render --id FIGURE_ID
 
 See [real-project integration instructions](docs/real-project.md) for additional guidance and [example figure definitions](configs/figures.yaml) for configuration syntax.
 
+### Reorganizing unused figures
+
+Consolidate unused thesis images into a flat `images/gallery/` folder in
+the local Overleaf clone. Referenced images stay in their chapter folders.
+You can later move a gallery image into the appropriate chapter folder
+when you need it.
+
+From the toolkit directory, first generate and inspect the relocation plan:
+
+```bash
+thesis-tools --config integration/project.yaml gallery > gallery_plan.json
+jq '{move_count, blocked, unresolved}' gallery_plan.json
+```
+
+The command is a dry run by default and scans the current thesis directly,
+without requiring a saved inventory or reconciling figure definitions.
+After reviewing the proposed moves, apply them:
+
+```bash
+thesis-tools --config integration/project.yaml gallery --apply > gallery_result.json
+```
+
+If unresolved LaTeX references block the operation, inspect them with
+`jq '.unresolved | unique' gallery_plan.json`. Only after confirming that
+they do not refer to images being moved, explicitly allow them:
+
+```bash
+thesis-tools --config integration/project.yaml gallery --apply --allow-unresolved > gallery_result.json
+```
+
+Run `gallery` again to verify that no additional moves are planned.
+In the Overleaf Git clone, review `git status`, compile the thesis, then
+stage and inspect the image changes before committing and pushing:
+
+```bash
+git add -A -- images/
+git diff --cached --stat
+git commit -m "Consolidate unused images into gallery"
+git push
+```
+
+The scanner is static; custom macros and dynamic image paths need manual
+review. Existing files are not overwritten. The gallery command does not
+rewrite LaTeX or figure definitions, nor commit or push changes. For saved
+inventories, collision handling and other safeguards, see
+[gallery documentation](docs/gallery.md).
+
 ## Updating
 
 ```bash
