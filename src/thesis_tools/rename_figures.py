@@ -37,7 +37,7 @@ def _scan(project):
     return scan(root, dirs, cfg.get("main_tex")), scan(root, dirs, None)
 
 
-def _registry_plan(project, mapping):
+def _registry_plan(project, mapping, explicit_sources=()):
     """Update existing definitions, never rediscover or reset scientific settings."""
     path = project.get("figures_path")
     if path is None:
@@ -61,6 +61,10 @@ def _registry_plan(project, mapping):
     affected = {key for key, f in figures.items() if f.get("original_image") in mapping}
     if not affected:
         return None, None
+    counts = {}
+    for figure in figures.values():
+        image = figure.get("original_image")
+        counts[image] = counts.get(image, 0) + 1
     occupied = {str(key).casefold() for key in figures if key not in affected}
     new_ids = {}
     updates = {}
@@ -89,7 +93,12 @@ def _registry_plan(project, mapping):
         # Preserve its format, including PNG-to-PDF rendering definitions.
         if isinstance(old_output, str):
             out = Path(old_output)
-            if out.with_suffix("") == Path(old).with_suffix(""):
+            # An explicit rename is authoritative for a single definition
+            # whose output belongs to the same image directory. Split outputs
+            # keep their independently chosen names and rendering formats.
+            follow_override = (old in explicit_sources and counts[old] == 1
+                               and out.parent == Path(old).parent and bool(out.suffix))
+            if follow_override or out.with_suffix("") == Path(old).with_suffix(""):
                 definition["output"] = str(Path(new).with_suffix(out.suffix.lower()))
             elif out.suffix:
                 definition["output"] = str(out.with_name(portable_name(out)))
@@ -257,8 +266,8 @@ def _plan(project, scope, destinations=None, prefer_output_names=False):
                         "references": [{"line": line, "old": ref, "new": dest}
                                        for (line, ref), dest in sorted(wanted.items())]})
     unresolved = [json.loads(v) for v in sorted(set(_unresolved(active) + _unresolved(all_tex)))]
-    registry, registry_edit = _registry_plan(project, mapping)
-    result = {"schema_version": 4, "scope": scope, "used_images": sorted(used),
+    registry, registry_edit = _registry_plan(project, mapping, destinations)
+    result = {"schema_version": 5, "scope": scope, "used_images": sorted(used),
               "custom_destinations": destinations, "prefer_output_names": prefer_output_names,
               "output_name_suggestions": suggestions,
               "rename_count": len(moves), "renames": moves, "tex_changes": changes,

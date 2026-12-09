@@ -245,3 +245,30 @@ def test_override_moved_to_gallery_hint(tmp_path):
     (tmp_path / "images/Unused.JPG").rename(tmp_path / "images/gallery/Unused.JPG")
     with pytest.raises(ValueError, match="possible matches: images/gallery/Unused.JPG"):
         rename_figures(p, destinations={"images/Unused.JPG": "images/unused.jpg"})
+
+
+def test_explicit_override_updates_single_curated_output(tmp_path):
+    import yaml
+    p = project(tmp_path)
+    registry = tmp_path / "figures.yaml"
+    registry.write_text("schema_version: 1\nfigures:\n  old: {original_image: 'images/ADC:Gain.2.PNG', output: images/previous_name.pdf}\n")
+    p["figures_path"] = registry
+    p["figures"] = yaml.safe_load(registry.read_text())["figures"]
+    plan = rename_figures(p, destinations={"images/ADC:Gain.2.PNG": "images/adc_gain.png"})
+    assert plan["registry_changes"]["changes"][0]["output"]["new"] == "images/adc_gain.pdf"
+    rename_figures(p, reviewed_plan=plan, apply=True)
+    assert yaml.safe_load(registry.read_text())["figures"]["old"]["output"] == "images/adc_gain.pdf"
+
+
+def test_explicit_override_preserves_split_outputs(tmp_path):
+    import yaml
+    p = project(tmp_path)
+    registry = tmp_path / "figures.yaml"
+    registry.write_text("schema_version: 1\nfigures:\n  part_a: {original_image: 'images/ADC:Gain.2.PNG', output: images/part_a.png}\n  part_b: {original_image: 'images/ADC:Gain.2.PNG', output: images/part_b.png}\n")
+    p["figures_path"] = registry
+    p["figures"] = yaml.safe_load(registry.read_text())["figures"]
+    plan = rename_figures(p, destinations={"images/ADC:Gain.2.PNG": "images/adc_gain.png"})
+    rename_figures(p, reviewed_plan=plan, apply=True)
+    after = yaml.safe_load(registry.read_text())["figures"]
+    assert {f["output"] for f in after.values()} == {"images/part_a.png", "images/part_b.png"}
+    assert {f["original_image"] for f in after.values()} == {"images/adc_gain.png"}

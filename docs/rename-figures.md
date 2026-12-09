@@ -42,7 +42,7 @@ only for a single match. Mixed statuses are reported as mixed.
 The registry hash is part of the reviewed plan and registry edits participate
 in rollback. Complex aliases/merge keys that cannot be edited safely are
 rejected. Back up the local registry before applying. Regenerate older plans
-after upgrading (plan schema version 4). Generated artifacts are not renamed;
+after upgrading (plan schema version 5). Generated artifacts are not renamed;
 render again with the new IDs. Commit the image and TeX changes together in
 the Overleaf clone after reviewing git diff and compiling. Keep private
 registry files outside the public toolkit repository.
@@ -82,3 +82,10 @@ all offending paths. Existing unused images require --scope all; missing
 paths include possible filename matches when available (for example after
 a gallery relocation). Suggestions are diagnostic only, never automatic
 path substitutions. Correct the override file and generate a fresh plan.
+
+Explicit overrides also align the output basename for a single matching
+figure definition when its output is in the original image directory,
+retaining the output extension. Multiple split definitions retain their
+individual output basenames (normalized for portability). Outputs in other
+directories retain their independently chosen basenames. Regenerate the
+reviewed plan after upgrading.
