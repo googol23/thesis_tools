@@ -249,3 +249,8 @@ See [shared scientific libraries](docs/shared-library.md) and [dataset configura
 See [native CSV and tabular row filters](docs/csv-filters.md) for selecting datasets from a shared source table without Python extractors.
 
 See [reference line overlays](docs/overlays.md) for identity lines, thresholds, finite segments and equal-axis scaling.
+
+
+## Publish regenerated figures
+
+See [Publishing generated figures](docs/publish.md) for the reviewed dry-run and apply workflow.

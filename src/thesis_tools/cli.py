@@ -11,6 +11,7 @@ from .plotting import render
 from .preview import copy_inventory_images
 from .gallery import relocate_unused
 from .rename_figures import rename_figures
+from .publish import publish
 from .registry import reconcile, discover, write_discovery, classify, select_images, discover_used
 
 def main():
@@ -36,6 +37,12 @@ def main():
     rename.add_argument("--destinations", help="JSON mapping of source paths to customized destination paths")
     rename.add_argument("--prefer-output-names", action="store_true", help="Prefer unique configured output basenames")
     rename.add_argument("--allow-unresolved", action="store_true")
+    publication = sub.add_parser("publish", help="Publish verified generated figures to the local thesis clone")
+    publication.add_argument("--id", action="append", help="Select figure ID; repeat to select multiple")
+    publication.add_argument("--include-unreferenced", action="store_true", help="Include alternate/split outputs of referenced originals")
+    publication.add_argument("--plan", help="Reviewed JSON publish plan")
+    publication.add_argument("--apply", action="store_true")
+    publication.add_argument("--allow-unresolved", action="store_true")
     init = sub.add_parser("init-config")
     init.add_argument("--output", required=True)
     init.add_argument("--status", choices=("used",), help="Export only referenced images, preserving their existing definitions")
@@ -58,6 +65,18 @@ def main():
                                inventory_only=args.command in ("scan", "list", "report", "init-config", "check-refs", "preview", "gallery", "rename-figures"))
     except (ValueError, OSError, KeyError) as exc:
         parser.error(str(exc))
+    if args.command == "publish":
+        try:
+            if args.apply and (args.id or args.include_unreferenced):
+                raise ValueError("Select publish options during planning, not applying")
+            reviewed = json.loads(Path(args.plan).read_text(encoding="utf-8")) if args.plan else None
+            result = publish(project, ids=args.id, include_unreferenced=args.include_unreferenced,
+                             reviewed_plan=reviewed, apply=args.apply,
+                             allow_unresolved=args.allow_unresolved)
+        except (ValueError, OSError, KeyError, TypeError, RuntimeError) as exc:
+            parser.error(str(exc))
+        print(json.dumps(result, indent=2))
+        return int(result["blocked"] and not args.allow_unresolved)
     if args.command == "rename-figures":
         try:
             reviewed = json.loads(Path(args.plan).read_text(encoding="utf-8")) if args.plan else None
