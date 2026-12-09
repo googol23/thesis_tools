@@ -10,7 +10,7 @@ a deterministic suffix; existing files are not overwritten.
 
 ```bash
 thesis-tools --config integration/project.yaml rename-figures > rename_plan.json
-jq '{rename_count, renames, tex_changes, unresolved}' rename_plan.json
+jq '{rename_count, renames, tex_changes, registry_changes, unresolved}' rename_plan.json
 thesis-tools --config integration/project.yaml rename-figures --plan rename_plan.json --apply > rename_result.json
 ```
 
@@ -25,8 +25,20 @@ reference resolution after applying and attempts rollback on failure. Use a
 clean Git checkpoint and do not edit the project concurrently. Hard links must
 be supported on the local filesystem.
 
-Figure IDs and the local figure registry are not changed. The plan reports
-affected IDs: manually synchronize original_image and output paths if needed,
-including any other configuration paths referring to old names. Generated
-artifacts are not renamed. Commit the image and TeX changes together in the
-Overleaf clone after reviewing git diff and compiling.
+The configured figure registry (config.figures in project.yaml) is updated
+in the same operation. The plan lists registry_changes, including old and
+new IDs, original_image and output paths. IDs are generated from the new
+image path without its extension, using lowercase ASCII and underscores.
+Collisions receive a deterministic suffix. Existing definitions are retained,
+including datasets, styles, extractors and comments. Output paths following
+the old image stem are updated while retaining their rendering extension;
+custom output paths are preserved. Other arbitrary path strings are not
+rewritten. Existing duplicate original_image definitions are preserved,
+not merged; registry reconciliation still requires resolving duplicates.
+The registry hash is part of the reviewed plan and registry edits participate
+in rollback. Complex aliases/merge keys that cannot be edited safely are
+rejected. Back up the local registry before applying. Regenerate older plans
+after upgrading (plan schema version 2). Generated artifacts are not renamed;
+render again with the new IDs. Commit the image and TeX changes together in
+the Overleaf clone after reviewing git diff and compiling. Keep private
+registry files outside the public toolkit repository.

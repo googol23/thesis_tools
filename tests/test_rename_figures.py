@@ -72,3 +72,93 @@ def test_unresolved(tmp_path):
     with pytest.raises(ValueError, match="Unresolved"):
         rename_figures(p, reviewed_plan=plan, apply=True)
     rename_figures(p, reviewed_plan=plan, apply=True, allow_unresolved=True)
+
+
+def test_registry_synchronization(tmp_path):
+    import yaml
+    p = project(tmp_path)
+    registry = tmp_path / "figures.yaml"
+    registry.write_text(
+        "schema_version: 1\nfigures:\n"
+        "  images_ADC_Gain_2: # keep this comment\n"
+        "    original_image: 'images/ADC:Gain.2.PNG'\n"
+        "    output: 'images/ADC:Gain.2.pdf'\n"
+        "    type: line\n"
+        "    source_defaults: {format: python, script: iv.py, scale: {y: -1e6}}\n"
+        "    datasets: [{source: {file: RAW.txt}}]\n"
+        "  untouched: {original_image: images/Unused.JPG, output: other.pdf}\n")
+    p["figures_path"] = registry
+    p["figures"] = yaml.safe_load(registry.read_text())["figures"]
+    before = registry.read_bytes()
+    plan = rename_figures(p)
+    change = plan["registry_changes"]["changes"][0]
+    assert change["new_id"].startswith("images_adc_gain_2")
+    assert change["output"]["new"].endswith(".pdf")
+    assert registry.read_bytes() == before
+    rename_figures(p, reviewed_plan=plan, apply=True)
+    after = yaml.safe_load(registry.read_text())["figures"]
+    expected = dict(p["figures"]["images_ADC_Gain_2"])
+    expected["original_image"] = change["original_image"]["new"]
+    expected["output"] = change["output"]["new"]
+    assert after[change["new_id"]] == expected
+    assert after["untouched"] == p["figures"]["untouched"]
+    assert "# keep this comment" in registry.read_text()
+    assert "y: -1e6" in registry.read_text()
+
+
+def test_registry_stale(tmp_path):
+    import yaml
+    p = project(tmp_path)
+    registry = tmp_path / "figures.yaml"
+    registry.write_text("schema_version: 1\nfigures:\n  old: {original_image: 'images/ADC:Gain.2.PNG'}\n")
+    p["figures_path"] = registry
+    p["figures"] = yaml.safe_load(registry.read_text())["figures"]
+    plan = rename_figures(p)
+    with registry.open("a") as stream:
+        stream.write("# changed\n")
+    with pytest.raises(ValueError, match="stale"):
+        rename_figures(p, reviewed_plan=plan, apply=True)
+    assert (tmp_path / "images/ADC:Gain.2.PNG").exists()
+
+
+def test_registry_rollback(tmp_path, monkeypatch):
+    import importlib
+    import yaml
+    module = importlib.import_module("thesis_tools.rename_figures")
+    p = project(tmp_path)
+    registry = tmp_path / "figures.yaml"
+    registry.write_text("schema_version: 1\nfigures:\n  old: {original_image: 'images/ADC:Gain.2.PNG'}\n")
+    p["figures_path"] = registry
+    p["figures"] = yaml.safe_load(registry.read_text())["figures"]
+    before = registry.read_bytes()
+    main = (tmp_path / "main.tex").read_bytes()
+    plan = rename_figures(p)
+    scan = module._scan
+    calls = 0
+    def fail_after(project):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise ValueError("simulated post-rename failure")
+        return scan(project)
+    monkeypatch.setattr(module, "_scan", fail_after)
+    with pytest.raises(ValueError, match="simulated"):
+        rename_figures(p, reviewed_plan=plan, apply=True)
+    assert registry.read_bytes() == before
+    assert (tmp_path / "main.tex").read_bytes() == main
+    assert (tmp_path / "images/ADC:Gain.2.PNG").read_bytes() == b"image"
+
+
+def test_duplicate_registry_ids_preserved(tmp_path):
+    import yaml
+    p = project(tmp_path)
+    registry = tmp_path / "figures.yaml"
+    registry.write_text("schema_version: 1\nfigures:\n  a: {original_image: 'images/ADC:Gain.2.PNG', output: a.pdf}\n  b: {original_image: 'images/ADC:Gain.2.PNG', output: b.pdf}\n")
+    p["figures_path"] = registry
+    p["figures"] = yaml.safe_load(registry.read_text())["figures"]
+    plan = rename_figures(p)
+    changes = plan["registry_changes"]["changes"]
+    assert len({c["new_id"] for c in changes}) == 2
+    rename_figures(p, reviewed_plan=plan, apply=True)
+    after = yaml.safe_load(registry.read_text())["figures"]
+    assert {f["output"] for f in after.values()} == {"a.pdf", "b.pdf"}

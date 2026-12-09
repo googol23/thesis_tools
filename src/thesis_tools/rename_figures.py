@@ -6,6 +6,8 @@ import os
 import re
 import tempfile
 import unicodedata
+import yaml
+from copy import deepcopy
 
 from .inventory import scan, GRAPHICS
 from .gallery import _safe_path
@@ -33,6 +35,105 @@ def _scan(project):
     cfg = project["project"]
     dirs = cfg.get("image_directories", ["images"])
     return scan(root, dirs, cfg.get("main_tex")), scan(root, dirs, None)
+
+
+def _registry_plan(project, mapping):
+    """Update existing definitions, never rediscover or reset scientific settings."""
+    path = project.get("figures_path")
+    if path is None:
+        if any(f.get("original_image") in mapping for f in project.get("figures", {}).values()):
+            raise ValueError("Figure registry path required to synchronize affected definitions")
+        return None, None
+    path = Path(path).absolute()
+    if not path.exists():
+        return None, None
+    if path.resolve() != path or not path.is_file():
+        raise ValueError(f"Unsafe figure registry path: {path}")
+    original = path.read_bytes()
+    definitions = yaml.safe_load(original)
+    if definitions is None and not original.strip():
+        return None, None
+    if not isinstance(definitions, dict) or not isinstance(definitions.get("figures"), dict):
+        raise ValueError("Invalid figure registry")
+    figures = definitions["figures"]
+    if figures != project["figures"]:
+        raise ValueError("Figure registry changed since project loading")
+    affected = {key for key, f in figures.items() if f.get("original_image") in mapping}
+    if not affected:
+        return None, None
+    occupied = {str(key).casefold() for key in figures if key not in affected}
+    new_ids = {}
+    updates = {}
+    for key in sorted(affected):
+        old = figures[key]["original_image"]
+        new = mapping[old]
+        stem = unicodedata.normalize("NFKD", str(Path(new).with_suffix("")))
+        stem = stem.encode("ascii", "ignore").decode().lower()
+        base = re.sub(r"[^a-z0-9]+", "_", stem).strip("_") or "figure"
+        new_id = base
+        if new_id.casefold() in occupied:
+            suffix = sha256((new + "\0" + key).encode()).hexdigest()[:10]
+            new_id = f"{base}_{suffix}"
+            while new_id.casefold() in occupied:
+                new_id += "_"
+        occupied.add(new_id.casefold())
+        new_ids[key] = new_id
+        definition = deepcopy(figures[key])
+        definition["original_image"] = new
+        old_output = definition.get("output")
+        # Follow the image rename only when output used the old image stem.
+        # Preserve its format, including PNG-to-PDF rendering definitions.
+        if isinstance(old_output, str):
+            out = Path(old_output)
+            if out.with_suffix("") == Path(old).with_suffix(""):
+                definition["output"] = str(Path(new).with_suffix(out.suffix.lower()))
+        updates[key] = definition
+    result = {new_ids.get(k, k): updates.get(k, v) for k, v in figures.items()}
+    # A pre-existing shared output is not introduced by this operation. Reject
+    # newly introduced collisions, including case-insensitive collisions.
+    outputs = {}
+    for key, f in result.items():
+        name = f.get("output")
+        if isinstance(name, str):
+            outputs.setdefault(name.casefold(), []).append(key)
+    for name, keys in outputs.items():
+        if len(keys) > 1 and any(updates[k].get("output") != figures[k].get("output")
+                                 for k in affected if new_ids[k] in keys):
+            raise ValueError(f"Renamed figure output collision: {name}")
+    new_definitions = {**definitions, "figures": result}
+    # Edit only scalar keys and fields in the original YAML/JSON text. This
+    # retains comments, formatting and exact scientific parameter spellings.
+    text = original.decode("utf-8")
+    node = yaml.compose(text, Loader=yaml.SafeLoader)
+    figure_node = next(v for k, v in node.value if k.value == "figures")
+    spans = []
+    def replace_scalar(node, value):
+        if not isinstance(node, yaml.ScalarNode) or node.start_mark.index >= node.end_mark.index:
+            raise ValueError("Unsupported registry scalar; expand YAML aliases before renaming")
+        # JSON string quoting is valid YAML and JSON, including flow mappings.
+        spans.append((node.start_mark.index, node.end_mark.index, json.dumps(value, ensure_ascii=False)))
+    for key_node, value_node in figure_node.value:
+        key = key_node.value
+        if key not in affected:
+            continue
+        replace_scalar(key_node, new_ids[key])
+        for field_node, field_value in value_node.value:
+            field = field_node.value
+            if field in ("original_image", "output") and updates[key].get(field) != figures[key].get(field):
+                replace_scalar(field_value, updates[key][field])
+    ordered = sorted(spans)
+    if any(a[1] > b[0] for a, b in zip(ordered, ordered[1:])):
+        raise ValueError("Overlapping YAML edits; expand shared aliases before renaming")
+    for start, end, value in reversed(ordered):
+        text = text[:start] + value + text[end:]
+    if yaml.safe_load(text) != new_definitions:
+        raise ValueError("Registry rewrite did not preserve existing definitions; expand aliases or merge keys")
+    changes = [{"old_id": key, "new_id": new_ids[key],
+                "original_image": {"old": figures[key]["original_image"], "new": updates[key]["original_image"]},
+                "output": {"old": figures[key].get("output"), "new": updates[key].get("output")}}
+               for key in sorted(affected)]
+    return {"path": str(path), "sha256": sha256(original).hexdigest(),
+            "changes": changes}, (path, original, text.encode("utf-8"))
 
 
 def _plan(project, scope):
@@ -108,10 +209,12 @@ def _plan(project, scope):
                         "references": [{"line": line, "old": ref, "new": dest}
                                        for (line, ref), dest in sorted(wanted.items())]})
     unresolved = [json.loads(v) for v in sorted(set(_unresolved(active) + _unresolved(all_tex)))]
-    result = {"schema_version": 1, "scope": scope, "used_images": sorted(used),
+    registry, registry_edit = _registry_plan(project, mapping)
+    result = {"schema_version": 2, "scope": scope, "used_images": sorted(used),
               "rename_count": len(moves), "renames": moves, "tex_changes": changes,
-              "unresolved": unresolved, "blocked": bool(unresolved)}
-    return result, replacements, (active, all_tex)
+              "unresolved": unresolved, "blocked": bool(unresolved),
+              "registry_changes": registry}
+    return result, replacements, (active, all_tex), registry_edit
 
 
 def _write(path, payload):
@@ -135,7 +238,7 @@ def rename_figures(project, *, scope="used", reviewed_plan=None, apply=False, al
     if scope not in ("used", "all"):
         raise ValueError("Invalid rename scope")
     root = Path(project["root"]).resolve()
-    plan, replacements, before = _plan(project, scope)
+    plan, replacements, before, registry_edit = _plan(project, scope)
     if not apply:
         return plan
     if reviewed_plan != plan:
@@ -166,6 +269,12 @@ def rename_figures(project, *, scope="used", reviewed_plan=None, apply=False, al
             path = _safe_path(root, tex)
             if path.read_bytes() != original:
                 raise ValueError(f"LaTeX file changed: {tex}")
+            _write(path, updated)
+            edited.append((path, original))
+        if registry_edit is not None:
+            path, original, updated = registry_edit
+            if path.resolve() != path or path.read_bytes() != original:
+                raise ValueError("Figure registry changed since planning")
             _write(path, updated)
             edited.append((path, original))
         after = _scan(project)

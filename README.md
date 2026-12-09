@@ -209,7 +209,7 @@ inventories, collision handling and other safeguards, see
 ### Normalizing figure filenames
 
 Use [rename-figures](docs/rename-figures.md) to plan lowercase ASCII image
-names and update literal LaTeX references together. The default scope is
+names and update literal LaTeX references and the configured figure registry together. The default scope is
 used images; add `--scope all` for the gallery as well. Review the saved
 JSON plan before applying.
 

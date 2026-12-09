@@ -38,6 +38,7 @@ def load_project(path, *, trust_python=False, inventory_only=False, trust_genera
         raise ValueError("Invalid figures configuration")
     return {"root": root, "data": data, "output": output,
             "project": project, "style": style, "figures": definitions["figures"],
+            "figures_path": figures_path,
             "generators": (base / cfg.get("generators", {}).get("root", "generators")).resolve(),
             "trust_generators": trust_generators,
             "extractors": (base / cfg.get("extractors", {}).get("root", "extractors")).resolve(),
