@@ -33,6 +33,8 @@ def main():
     rename.add_argument("--scope", choices=("used", "all"), default="used")
     rename.add_argument("--plan", help="Reviewed JSON plan (required with --apply)")
     rename.add_argument("--apply", action="store_true")
+    rename.add_argument("--destinations", help="JSON mapping of source paths to customized destination paths")
+    rename.add_argument("--prefer-output-names", action="store_true", help="Prefer unique configured output basenames")
     rename.add_argument("--allow-unresolved", action="store_true")
     init = sub.add_parser("init-config")
     init.add_argument("--output", required=True)
@@ -59,7 +61,11 @@ def main():
     if args.command == "rename-figures":
         try:
             reviewed = json.loads(Path(args.plan).read_text(encoding="utf-8")) if args.plan else None
+            destinations = json.loads(Path(args.destinations).read_text(encoding="utf-8")) if args.destinations else None
+            if args.apply and (args.destinations or args.prefer_output_names):
+                raise ValueError("Set destination options during planning, not applying")
             result = rename_figures(project, scope=args.scope, reviewed_plan=reviewed,
+                                    destinations=destinations, prefer_output_names=args.prefer_output_names,
                                     apply=args.apply, allow_unresolved=args.allow_unresolved)
         except (ValueError, OSError, KeyError, TypeError, RuntimeError) as exc:
             parser.error(str(exc))

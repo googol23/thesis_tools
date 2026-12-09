@@ -42,7 +42,37 @@ only for a single match. Mixed statuses are reported as mixed.
 The registry hash is part of the reviewed plan and registry edits participate
 in rollback. Complex aliases/merge keys that cannot be edited safely are
 rejected. Back up the local registry before applying. Regenerate older plans
-after upgrading (plan schema version 3). Generated artifacts are not renamed;
+after upgrading (plan schema version 4). Generated artifacts are not renamed;
 render again with the new IDs. Commit the image and TeX changes together in
 the Overleaf clone after reviewing git diff and compiling. Keep private
 registry files outside the public toolkit repository.
+
+
+## Custom destinations and existing output names
+
+Keep the existing registry as the source of scientific configuration.
+The plan reports output_name_suggestions for images with exactly one
+matching definition and an output in the same directory. To prefer these
+names automatically, use --prefer-output-names during planning. The original
+image extension is retained; no format conversion occurs. Shared original
+images are not assigned one of their split outputs automatically.
+
+For manual choices, create a JSON mapping, e.g.:
+
+```json
+{"images/chapter_02/ADC_comparison2.png": "images/chapter_02/adc_comparison.png"}
+```
+
+```bash
+thesis-tools --config integration/project.yaml rename-figures --destinations rename_overrides.json > rename_plan.json
+thesis-tools --config integration/project.yaml rename-figures --plan rename_plan.json --apply
+```
+
+Overrides must be same-directory portable filenames with the original
+extension lowercased. Explicit destination collisions fail rather than
+silently changing the requested name. The complete plan is regenerated
+and verified at apply. Do not edit derived plan sections directly.
+Inventory-derived IDs follow the new image path; custom IDs are normalized
+independently. Split definitions retain distinct identities. Existing
+scientific configuration, comments and fields without explicit outputs
+remain unchanged.

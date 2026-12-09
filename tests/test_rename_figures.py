@@ -183,3 +183,40 @@ def test_split_custom_ids_and_outputs(tmp_path):
     assert after["custom_n"]["original_image"] == after["different_p"]["original_image"]
     assert after["custom_n"]["type"] == "line"
     assert after["different_p"]["type"] == "scatter"
+
+
+def test_custom_destination_preserves_existing_output_and_updates_id(tmp_path):
+    import yaml
+    p = project(tmp_path)
+    registry = tmp_path / "figures.yaml"
+    registry.write_text(
+        "schema_version: 1\nfigures:\n"
+        "  images_ADC_Gain_2: {original_image: 'images/ADC:Gain.2.PNG', output: images/adc_comparison.png, type: line}\n")
+    p["figures_path"] = registry
+    p["figures"] = yaml.safe_load(registry.read_text())["figures"]
+    plan = rename_figures(p, destinations={"images/ADC:Gain.2.PNG": "images/adc_comparison.png"})
+    assert plan["registry_changes"]["changes"][0]["new_id"] == "images_adc_comparison"
+    rename_figures(p, reviewed_plan=plan, apply=True)
+    after = yaml.safe_load(registry.read_text())["figures"]
+    assert after["images_adc_comparison"]["original_image"] == "images/adc_comparison.png"
+    assert after["images_adc_comparison"]["output"] == "images/adc_comparison.png"
+    assert "images/adc_comparison.png" in (tmp_path / "main.tex").read_text()
+
+
+def test_custom_destination_collision(tmp_path):
+    p = project(tmp_path)
+    with pytest.raises(ValueError, match="collision"):
+        rename_figures(p, destinations={"images/ADC:Gain.2.PNG": "images/adc_gain_2.png"})
+
+
+def test_prefer_output_names(tmp_path):
+    import yaml
+    p = project(tmp_path)
+    registry = tmp_path / "figures.yaml"
+    registry.write_text("schema_version: 1\nfigures:\n  old: {original_image: 'images/ADC:Gain.2.PNG', output: images/improved.pdf}\n")
+    p["figures_path"] = registry
+    p["figures"] = yaml.safe_load(registry.read_text())["figures"]
+    plan = rename_figures(p, prefer_output_names=True)
+    assert plan["renames"][0]["destination"] == "images/improved.png"
+    rename_figures(p, reviewed_plan=plan, apply=True)
+    assert (tmp_path / "images/improved.png").exists()

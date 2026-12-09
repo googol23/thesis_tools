@@ -71,6 +71,9 @@ def _registry_plan(project, mapping):
         old = figures[key]["original_image"]
         new = mapping[old]
         base = normalized_id(key)
+        # Only replace an inventory-derived ID; preserve manually named parts.
+        if base == normalized_id(str(Path(old).with_suffix(""))):
+            base = normalized_id(str(Path(new).with_suffix("")))
         new_id = base
         if new_id.casefold() in occupied:
             suffix = sha256((new + "\0" + key).encode()).hexdigest()[:10]
@@ -140,7 +143,7 @@ def _registry_plan(project, mapping):
             "changes": changes}, (path, original, text.encode("utf-8"))
 
 
-def _plan(project, scope):
+def _plan(project, scope, destinations=None, prefer_output_names=False):
     root = Path(project["root"]).resolve()
     active, all_tex = _scan(project)
     entries = {}
@@ -153,10 +156,33 @@ def _plan(project, scope):
                 refs.setdefault(key, set()).add(e["image"])
     used = {name for names in refs.values() for name in names}
     selected = sorted(used if scope == "used" else entries)
+    destinations = destinations or {}
+    if not isinstance(destinations, dict) or set(destinations) - set(selected):
+        raise ValueError("Custom destinations must refer to images in the selected inventory")
     moves = []
+    suggestions = []
     for name in selected:
         src = _safe_path(root, name)
         target = portable_name(src)
+        matching = [f for f in project.get("figures", {}).values() if f.get("original_image") == name]
+        suggested = None
+        if len(matching) == 1 and isinstance(matching[0].get("output"), str):
+            out = Path(matching[0]["output"])
+            if out.parent == Path(name).parent and out.suffix:
+                suggested = str(Path(name).with_name(portable_name(out.with_suffix(src.suffix))))
+                if suggested != str(Path(name).with_name(target)):
+                    suggestions.append({"source": name, "destination": suggested})
+        explicit = name in destinations
+        if explicit:
+            dest = destinations[name]
+            if not isinstance(dest, str):
+                raise ValueError("Custom destination must be a path string")
+            dst = _safe_path(root, dest)
+            if dst.parent != src.parent or dst.suffix != src.suffix.lower() or portable_name(dst) != dst.name:
+                raise ValueError(f"Custom destination must be a portable filename in the same directory and format: {dest}")
+            target = dst.name
+        elif prefer_output_names and suggested:
+            target = Path(suggested).name
         if target == src.name:
             continue
         if not src.is_file():
@@ -166,6 +192,8 @@ def _plan(project, scope):
         occupied.update(Path(m["destination"]).name.casefold() for m in moves
                         if Path(m["destination"]).parent == Path(name).parent)
         if target.casefold() in occupied:
+            if explicit:
+                raise ValueError(f"Custom destination collision: {name} -> {target}")
             stem, ext = Path(target).stem, Path(target).suffix
             suffix = sha256(name.encode()).hexdigest()[:10]
             target = f"{stem}_{suffix}{ext}"
@@ -214,7 +242,9 @@ def _plan(project, scope):
                                        for (line, ref), dest in sorted(wanted.items())]})
     unresolved = [json.loads(v) for v in sorted(set(_unresolved(active) + _unresolved(all_tex)))]
     registry, registry_edit = _registry_plan(project, mapping)
-    result = {"schema_version": 3, "scope": scope, "used_images": sorted(used),
+    result = {"schema_version": 4, "scope": scope, "used_images": sorted(used),
+              "custom_destinations": destinations, "prefer_output_names": prefer_output_names,
+              "output_name_suggestions": suggestions,
               "rename_count": len(moves), "renames": moves, "tex_changes": changes,
               "unresolved": unresolved, "blocked": bool(unresolved),
               "registry_changes": registry}
@@ -238,11 +268,15 @@ def _write(path, payload):
         tmp.unlink(missing_ok=True)
 
 
-def rename_figures(project, *, scope="used", reviewed_plan=None, apply=False, allow_unresolved=False):
+def rename_figures(project, *, scope="used", reviewed_plan=None, apply=False, allow_unresolved=False,
+                   destinations=None, prefer_output_names=False):
     if scope not in ("used", "all"):
         raise ValueError("Invalid rename scope")
     root = Path(project["root"]).resolve()
-    plan, replacements, before, registry_edit = _plan(project, scope)
+    if apply and isinstance(reviewed_plan, dict):
+        destinations = reviewed_plan.get("custom_destinations")
+        prefer_output_names = reviewed_plan.get("prefer_output_names", False)
+    plan, replacements, before, registry_edit = _plan(project, scope, destinations, prefer_output_names)
     if not apply:
         return plan
     if reviewed_plan != plan:
