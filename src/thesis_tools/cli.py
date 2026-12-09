@@ -9,6 +9,7 @@ from .config import load_project
 from .inventory import scan
 from .plotting import render
 from .preview import copy_inventory_images
+from .gallery import relocate_unused
 from .registry import reconcile, discover, write_discovery, classify, select_images, discover_used
 
 def main():
@@ -23,6 +24,10 @@ def main():
         p.add_argument("--status")
         p.add_argument("--format", choices=("json", "csv"), default="json")
     sub.add_parser("check-refs")
+    gallery = sub.add_parser("gallery", help="Relocate unused images into images/gallery (dry run by default)")
+    gallery.add_argument("--inventory", help="Optional saved JSON inventory to restrict candidates")
+    gallery.add_argument("--apply", action="store_true", help="Move files after safety checks")
+    gallery.add_argument("--allow-unresolved", action="store_true", help="Explicitly accept unresolved static references")
     init = sub.add_parser("init-config")
     init.add_argument("--output", required=True)
     init.add_argument("--status", choices=("used",), help="Export only referenced images, preserving their existing definitions")
@@ -42,9 +47,18 @@ def main():
         project = load_project(args.config, trust_python=args.trust_python_style,
                                trust_generators=args.trust_python_generators,
                                trust_extractors=args.trust_python_extractors,
-                               inventory_only=args.command in ("scan", "list", "report", "init-config", "check-refs", "preview"))
+                               inventory_only=args.command in ("scan", "list", "report", "init-config", "check-refs", "preview", "gallery"))
     except (ValueError, OSError, KeyError) as exc:
         parser.error(str(exc))
+    if args.command == "gallery":
+        try:
+            inventory = json.loads(Path(args.inventory).read_text(encoding="utf-8")) if args.inventory else None
+            result = relocate_unused(project, inventory=inventory, apply=args.apply,
+                                     allow_unresolved=args.allow_unresolved)
+        except (ValueError, OSError, KeyError, TypeError, RuntimeError) as exc:
+            parser.error(str(exc))
+        print(json.dumps(result, indent=2))
+        return int(result["blocked"])
     if args.command == "check-refs":
         result = check_references(project["root"])
         print(json.dumps(result, indent=2))
