@@ -76,3 +76,9 @@ Inventory-derived IDs follow the new image path; custom IDs are normalized
 independently. Split definitions retain distinct identities. Existing
 scientific configuration, comments and fields without explicit outputs
 remain unchanged.
+
+If an override source is outside the selected inventory, the error lists
+all offending paths. Existing unused images require --scope all; missing
+paths include possible filename matches when available (for example after
+a gallery relocation). Suggestions are diagnostic only, never automatic
+path substitutions. Correct the override file and generate a fresh plan.

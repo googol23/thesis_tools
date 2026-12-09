@@ -220,3 +220,28 @@ def test_prefer_output_names(tmp_path):
     assert plan["renames"][0]["destination"] == "images/improved.png"
     rename_figures(p, reviewed_plan=plan, apply=True)
     assert (tmp_path / "images/improved.png").exists()
+
+
+def test_override_source_diagnostics(tmp_path):
+    p = project(tmp_path)
+    with pytest.raises(ValueError) as error:
+        rename_figures(p, destinations={
+            "images/Unused.JPG": "images/unused.jpg",
+            "images/adc:gain.2.png": "images/gain.png",
+        })
+    message = str(error.value)
+    assert "images/Unused.JPG: unused image; use --scope all" in message
+    assert "images/adc:gain.2.png: not found" in message
+    assert "possible matches: images/ADC:Gain.2.PNG" in message
+    plan = rename_figures(p, scope="all", destinations={
+        "images/Unused.JPG": "images/unused.jpg",
+    })
+    assert any(m["destination"] == "images/unused.jpg" for m in plan["renames"])
+
+
+def test_override_moved_to_gallery_hint(tmp_path):
+    p = project(tmp_path)
+    (tmp_path / "images/gallery").mkdir()
+    (tmp_path / "images/Unused.JPG").rename(tmp_path / "images/gallery/Unused.JPG")
+    with pytest.raises(ValueError, match="possible matches: images/gallery/Unused.JPG"):
+        rename_figures(p, destinations={"images/Unused.JPG": "images/unused.jpg"})

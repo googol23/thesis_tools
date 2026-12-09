@@ -156,9 +156,25 @@ def _plan(project, scope, destinations=None, prefer_output_names=False):
                 refs.setdefault(key, set()).add(e["image"])
     used = {name for names in refs.values() for name in names}
     selected = sorted(used if scope == "used" else entries)
-    destinations = destinations or {}
-    if not isinstance(destinations, dict) or set(destinations) - set(selected):
-        raise ValueError("Custom destinations must refer to images in the selected inventory")
+    if destinations is None:
+        destinations = {}
+    if not isinstance(destinations, dict):
+        raise ValueError("Custom destinations must be a JSON object mapping source paths to destination paths")
+    invalid = sorted(set(destinations) - set(selected))
+    if invalid:
+        from difflib import get_close_matches
+        details = []
+        for name in invalid:
+            if name in entries:
+                details.append(f"{name}: unused image; use --scope all or remove this override")
+                continue
+            basename = Path(name).name.casefold()
+            matches = sorted(p for p in entries if Path(p).name.casefold() == basename)
+            if not matches:
+                matches = get_close_matches(name, sorted(entries), n=3, cutoff=0.65)
+            hint = f"; possible matches: {', '.join(matches)}" if matches else ""
+            details.append(f"{name}: not found in scanned image inventory{hint}")
+        raise ValueError("Invalid custom destination sources:\n  " + "\n  ".join(details))
     moves = []
     suggestions = []
     for name in selected:
