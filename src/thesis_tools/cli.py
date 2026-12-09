@@ -104,7 +104,7 @@ def main():
             return 0
         inventory = reconcile(inventory, project)
         if args.status:
-            inventory["images"] = [e for e in inventory["images"] if args.status in (e["status"], e["usage"])]
+            inventory["images"] = [e for e in inventory["images"] if args.status in (e["status"], e["usage"]) or args.status in e.get("figure_statuses", {}).values()]
         if args.format == "csv":
             write_inventory_csv(inventory, sys.stdout)
         else:

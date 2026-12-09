@@ -65,20 +65,23 @@ def reconcile(inventory, project):
     for key, figure in project["figures"].items():
         image = figure.get("original_image")
         if image:
-            if image in configured:
-                raise ValueError(f"Duplicate original_image: {image}")
-            configured[image] = key
+            configured.setdefault(image, []).append(key)
+    recovery = {"unconfigured", "missing-data", "extraction-required"}
     for entry in inventory["images"]:
-        key = configured.get(entry["image"])
-        entry["figure_id"] = key
-        entry["status"] = classify(project["figures"].get(key), project)
-        entry["recovery_candidate"] = entry["usage"] == "used" and entry["status"] in {
-            "unconfigured", "missing-data", "extraction-required"
-        }
+        keys = configured.get(entry["image"], [])
+        statuses = {key: classify(project["figures"][key], project) for key in keys}
+        distinct = set(statuses.values())
+        entry["figure_ids"] = keys
+        entry["figure_statuses"] = statuses
+        entry["figure_id"] = keys[0] if len(keys) == 1 else None
+        entry["status"] = next(iter(distinct)) if len(distinct) == 1 else (
+            "mixed" if distinct else "unconfigured")
+        entry["recovery_candidate"] = entry["usage"] == "used" and (
+            bool(distinct & recovery) if distinct else True)
+    available = {e["image"] for e in inventory["images"]}
     inventory["configured_without_image"] = [
         {"figure_id": key, "image": image, "status": classify(project["figures"][key], project)}
-        for image, key in sorted(configured.items())
-        if not any(e["image"] == image for e in inventory["images"])
+        for image, keys in sorted(configured.items()) for key in keys if image not in available
     ]
     return inventory
 

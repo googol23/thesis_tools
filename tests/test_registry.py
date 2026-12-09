@@ -31,3 +31,21 @@ def test_invalid_config(tmp_path):
     project = {"data": tmp_path, "output": tmp_path / "out"}
     assert classify({"type": "unknown"}, project) == "invalid-config"
     assert classify({"type": "line", "datasets": [{}]}, project) == "invalid-config"
+
+
+def test_split_image_reconciliation(tmp_path):
+    project = {"data": tmp_path, "output": tmp_path / "out", "figures": {
+        "part_a": {"type": "static", "original_image": "images/a.png"},
+        "part_b": {"type": "line", "original_image": "images/a.png", "datasets": []},
+        "missing_a": {"type": "static", "original_image": "images/missing.png"},
+        "missing_b": {"type": "static", "original_image": "images/missing.png"},
+    }}
+    inventory = {"images": [{"image": "images/a.png", "usage": "used"}]}
+    result = reconcile(inventory, project)
+    entry = result["images"][0]
+    assert entry["figure_ids"] == ["part_a", "part_b"]
+    assert entry["figure_id"] is None
+    assert entry["figure_statuses"] == {"part_a": "static", "part_b": "extraction-required"}
+    assert entry["status"] == "mixed"
+    assert entry["recovery_candidate"]
+    assert len(result["configured_without_image"]) == 2

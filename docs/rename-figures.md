@@ -27,18 +27,22 @@ be supported on the local filesystem.
 
 The configured figure registry (config.figures in project.yaml) is updated
 in the same operation. The plan lists registry_changes, including old and
-new IDs, original_image and output paths. IDs are generated from the new
-image path without its extension, using lowercase ASCII and underscores.
+new IDs, original_image and output paths. IDs are normalized from the existing unique figure IDs, using lowercase ASCII
+and underscores, independently of the original image basename. Matching uses
+original_image exclusively, so multiple split definitions all receive the new
+original path while retaining their separate identities.
 Collisions receive a deterministic suffix. Existing definitions are retained,
 including datasets, styles, extractors and comments. Output paths following
 the old image stem are updated while retaining their rendering extension;
-custom output paths are preserved. Other arbitrary path strings are not
-rewritten. Existing duplicate original_image definitions are preserved,
-not merged; registry reconciliation still requires resolving duplicates.
+custom output basenames are normalized independently, preserving their distinct
+names and directories. Other arbitrary path strings are not
+rewritten. Shared original_image values are supported by registry reconciliation. JSON and
+CSV reports expose figure_ids and figure_statuses; figure_id remains populated
+only for a single match. Mixed statuses are reported as mixed.
 The registry hash is part of the reviewed plan and registry edits participate
 in rollback. Complex aliases/merge keys that cannot be edited safely are
 rejected. Back up the local registry before applying. Regenerate older plans
-after upgrading (plan schema version 2). Generated artifacts are not renamed;
+after upgrading (plan schema version 3). Generated artifacts are not renamed;
 render again with the new IDs. Commit the image and TeX changes together in
 the Overleaf clone after reviewing git diff and compiling. Keep private
 registry files outside the public toolkit repository.

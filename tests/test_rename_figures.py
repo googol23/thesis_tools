@@ -162,3 +162,24 @@ def test_duplicate_registry_ids_preserved(tmp_path):
     rename_figures(p, reviewed_plan=plan, apply=True)
     after = yaml.safe_load(registry.read_text())["figures"]
     assert {f["output"] for f in after.values()} == {"a.pdf", "b.pdf"}
+
+
+def test_split_custom_ids_and_outputs(tmp_path):
+    import yaml
+    p = project(tmp_path)
+    registry = tmp_path / "figures.yaml"
+    registry.write_text(
+        "schema_version: 1\nfigures:\n"
+        "  Custom_N: {original_image: 'images/ADC:Gain.2.PNG', output: 'images/ADC.N.PNG', type: line}\n"
+        "  Different_P: {original_image: 'images/ADC:Gain.2.PNG', output: 'images/ADC.P.PNG', type: scatter}\n")
+    p["figures_path"] = registry
+    p["figures"] = yaml.safe_load(registry.read_text())["figures"]
+    plan = rename_figures(p)
+    rename_figures(p, reviewed_plan=plan, apply=True)
+    after = yaml.safe_load(registry.read_text())["figures"]
+    assert set(after) == {"custom_n", "different_p"}
+    assert after["custom_n"]["output"] == "images/adc_n.png"
+    assert after["different_p"]["output"] == "images/adc_p.png"
+    assert after["custom_n"]["original_image"] == after["different_p"]["original_image"]
+    assert after["custom_n"]["type"] == "line"
+    assert after["different_p"]["type"] == "scatter"

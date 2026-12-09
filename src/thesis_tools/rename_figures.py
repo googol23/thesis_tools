@@ -64,12 +64,13 @@ def _registry_plan(project, mapping):
     occupied = {str(key).casefold() for key in figures if key not in affected}
     new_ids = {}
     updates = {}
-    for key in sorted(affected):
+    def normalized_id(key):
+        stem = unicodedata.normalize("NFKD", key).encode("ascii", "ignore").decode().lower()
+        return re.sub(r"[^a-z0-9]+", "_", stem).strip("_") or "figure"
+    for key in sorted(affected, key=lambda k: (normalized_id(k) != k, k)):
         old = figures[key]["original_image"]
         new = mapping[old]
-        stem = unicodedata.normalize("NFKD", str(Path(new).with_suffix("")))
-        stem = stem.encode("ascii", "ignore").decode().lower()
-        base = re.sub(r"[^a-z0-9]+", "_", stem).strip("_") or "figure"
+        base = normalized_id(key)
         new_id = base
         if new_id.casefold() in occupied:
             suffix = sha256((new + "\0" + key).encode()).hexdigest()[:10]
@@ -87,6 +88,8 @@ def _registry_plan(project, mapping):
             out = Path(old_output)
             if out.with_suffix("") == Path(old).with_suffix(""):
                 definition["output"] = str(Path(new).with_suffix(out.suffix.lower()))
+            elif out.suffix:
+                definition["output"] = str(out.with_name(portable_name(out)))
         updates[key] = definition
     result = {new_ids.get(k, k): updates.get(k, v) for k, v in figures.items()}
     # A pre-existing shared output is not introduced by this operation. Reject
@@ -116,7 +119,8 @@ def _registry_plan(project, mapping):
         key = key_node.value
         if key not in affected:
             continue
-        replace_scalar(key_node, new_ids[key])
+        if new_ids[key] != key:
+            replace_scalar(key_node, new_ids[key])
         for field_node, field_value in value_node.value:
             field = field_node.value
             if field in ("original_image", "output") and updates[key].get(field) != figures[key].get(field):
@@ -210,7 +214,7 @@ def _plan(project, scope):
                                        for (line, ref), dest in sorted(wanted.items())]})
     unresolved = [json.loads(v) for v in sorted(set(_unresolved(active) + _unresolved(all_tex)))]
     registry, registry_edit = _registry_plan(project, mapping)
-    result = {"schema_version": 2, "scope": scope, "used_images": sorted(used),
+    result = {"schema_version": 3, "scope": scope, "used_images": sorted(used),
               "rename_count": len(moves), "renames": moves, "tex_changes": changes,
               "unresolved": unresolved, "blocked": bool(unresolved),
               "registry_changes": registry}
