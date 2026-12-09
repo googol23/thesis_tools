@@ -10,6 +10,7 @@ from .inventory import scan
 from .plotting import render
 from .preview import copy_inventory_images
 from .gallery import relocate_unused
+from .rename_figures import rename_figures
 from .registry import reconcile, discover, write_discovery, classify, select_images, discover_used
 
 def main():
@@ -28,6 +29,11 @@ def main():
     gallery.add_argument("--inventory", help="Optional saved JSON inventory to restrict candidates")
     gallery.add_argument("--apply", action="store_true", help="Move files after safety checks")
     gallery.add_argument("--allow-unresolved", action="store_true", help="Explicitly accept unresolved static references")
+    rename = sub.add_parser("rename-figures", help="Normalize image filenames and LaTeX references")
+    rename.add_argument("--scope", choices=("used", "all"), default="used")
+    rename.add_argument("--plan", help="Reviewed JSON plan (required with --apply)")
+    rename.add_argument("--apply", action="store_true")
+    rename.add_argument("--allow-unresolved", action="store_true")
     init = sub.add_parser("init-config")
     init.add_argument("--output", required=True)
     init.add_argument("--status", choices=("used",), help="Export only referenced images, preserving their existing definitions")
@@ -47,9 +53,18 @@ def main():
         project = load_project(args.config, trust_python=args.trust_python_style,
                                trust_generators=args.trust_python_generators,
                                trust_extractors=args.trust_python_extractors,
-                               inventory_only=args.command in ("scan", "list", "report", "init-config", "check-refs", "preview", "gallery"))
+                               inventory_only=args.command in ("scan", "list", "report", "init-config", "check-refs", "preview", "gallery", "rename-figures"))
     except (ValueError, OSError, KeyError) as exc:
         parser.error(str(exc))
+    if args.command == "rename-figures":
+        try:
+            reviewed = json.loads(Path(args.plan).read_text(encoding="utf-8")) if args.plan else None
+            result = rename_figures(project, scope=args.scope, reviewed_plan=reviewed,
+                                    apply=args.apply, allow_unresolved=args.allow_unresolved)
+        except (ValueError, OSError, KeyError, TypeError, RuntimeError) as exc:
+            parser.error(str(exc))
+        print(json.dumps(result, indent=2))
+        return int(result["blocked"] and not args.allow_unresolved)
     if args.command == "gallery":
         try:
             inventory = json.loads(Path(args.inventory).read_text(encoding="utf-8")) if args.inventory else None

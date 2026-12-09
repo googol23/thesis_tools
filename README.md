@@ -206,6 +206,18 @@ rewrite LaTeX or figure definitions, nor commit or push changes. For saved
 inventories, collision handling and other safeguards, see
 [gallery documentation](docs/gallery.md).
 
+### Normalizing figure filenames
+
+Use [rename-figures](docs/rename-figures.md) to plan lowercase ASCII image
+names and update literal LaTeX references together. The default scope is
+used images; add `--scope all` for the gallery as well. Review the saved
+JSON plan before applying.
+
+```bash
+thesis-tools --config integration/project.yaml rename-figures > rename_plan.json
+thesis-tools --config integration/project.yaml rename-figures --plan rename_plan.json --apply
+```
+
 ## Updating
 
 ```bash
