@@ -170,8 +170,12 @@ including empty bins. Fit range selects bins by their centers, without
 cutting bins or filtering the plotted samples. Omit range or use null for
 all displayed histogram bins (axes.xlim does not determine the bins).
 The amplitude is the Gaussian integral over the full real line, in counts.
-Only raw, unweighted, noncumulative 1D histograms are supported. Density
-histograms may be displayed, but the fit still uses raw bin counts.
+Raw unweighted noncumulative samples and pre-binned ROOT/ASCII histograms
+with finite nonnegative contents are supported. Stored bin edges and contents
+are fitted directly without rebinning or synthesizing samples. The same
+unweighted bin-content least-squares objective applies; stored ROOT bin
+uncertainties are not used. Density histograms of raw samples may be displayed,
+but the fit still uses raw bin counts.
 There must be at least four selected bins and three occupied bins.
 The fit is not a goodness-of-fit test or an uncertainty estimate for a
 non-Gaussian distribution. Fit curves can optionally be drawn as described below.
@@ -179,7 +183,12 @@ non-Gaussian distribution. Fit curves can optionally be drawn as described below
 With statistics enabled, mean/sigma refer to fitted parameters; raw_mean,
 raw_sigma, fit_mean, fit_sigma, fit_amplitude, fit_entries, fit_bins and
 fit_success are available in templates and provenance. entries is the full
-sample count; fit_entries counts events in the selected bins. The resolved
+sample count for raw samples or stored ROOT fEntries; fit_entries is the
+sum of contents in the selected bins (possibly fractional for pre-binned
+inputs). For pre-binned data without stored ROOT moments, fitted mean/sigma
+are available but raw_mean, raw_sigma and entries are not; bin_content_sum
+records the full bin-content sum. Raw fallback requires valid raw statistics.
+The fit_input field distinguishes raw from prebinned inputs. The resolved
 fit bin interval, method, model and SciPy version are saved in provenance.
 By default a failed fit raises an error. on_failure: raw instead warns and
 uses a clearly marked raw-statistics label (ignoring the custom template on

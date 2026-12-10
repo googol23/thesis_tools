@@ -38,17 +38,27 @@ def histogram_statistics(data):
 def resolve_histogram_label(config, data, metadata):
     """Resolve explicit templates first; preserve existing automatic labels."""
     from dataclasses import replace
-    stats = histogram_statistics(data) if config.statistics or config.fit is not None else {}
+    # Stored moments and fitted counts are independent. ASCII counts (or
+    # ROOT objects without valid moments) can be fitted without inventing
+    # raw event statistics. Ordinary statistics still require ROOT moments.
+    missing_moments = "edges" in data and not all(
+        key in data for key in ("root_mean", "root_sigma", "root_entries"))
+    stats = (histogram_statistics(data)
+             if (config.statistics or config.fit is not None)
+             and not (config.fit is not None and missing_moments) else {})
     result = None
     if config.fit is not None:
         from .fitting import fit_histogram, FitError
         import warnings
-        stats.update(raw_mean=stats["mean"], raw_sigma=stats["sigma"])
+        if stats:
+            stats.update(raw_mean=stats["mean"], raw_sigma=stats["sigma"])
         try:
             result = fit_histogram(data, config.fit, config.options)
         except FitError as exc:
             if config.fit["on_failure"] != "raw":
                 raise ValueError(f"{config.id}: {exc}") from exc
+            if not stats:
+                raise ValueError(f"{config.id}: {exc}; raw fallback unavailable without stored moments") from exc
             warnings.warn(f"{config.id}: {exc}; displaying raw statistics", UserWarning)
             stats.update(fit_success=False, fit_model=config.fit["model"],
                          fit_error=str(exc), statistics_source="raw_fallback")
@@ -58,6 +68,9 @@ def resolve_histogram_label(config, data, metadata):
             resolved = replace(config, label=label, options={**config.options, "label": label})
             return replace(resolved, statistics=False, label_template=None, fit=None), stats
         stats.update(result)
+        if missing_moments:
+            # Bin-content sum is not necessarily the number of original fills.
+            stats["bin_content_sum"] = float(np.sum(data["values"]))
         stats.update(mean=result["fit_mean"], sigma=result["fit_sigma"],
                      statistics_source="fit")
     fields = {**metadata, **stats, "label": config.label or config.id,
@@ -98,8 +111,11 @@ def draw_histogram(fig, ax, data, config):
         x, y = evaluate_fit_curve(config.fit_result, draw, options)
         # ax.hist returns (counts, edges, patches). Use the actual histogram
         # color, including automatic Matplotlib color cycling.
-        patch = artist[2][0]
-        color = patch.get_edgecolor() if options.get("histtype", "bar") == "step" else patch.get_facecolor()
+        if "edges" in data:
+            color = artist.get_facecolor() if artist.get_fill() else artist.get_edgecolor()
+        else:
+            patch = artist[2][0]
+            color = patch.get_edgecolor() if options.get("histtype", "bar") == "step" else patch.get_facecolor()
         style = {"color": color, "linestyle": "--", "linewidth": 1.8,
                  "zorder": 3, **draw["style"], "label": draw["legend_label"]}
         if options.get("orientation", "vertical") == "horizontal":

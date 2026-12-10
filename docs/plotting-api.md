@@ -134,7 +134,7 @@ kwargs: [plot](https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.pl
 For raw unweighted 1D histograms, statistics use the full sample, not the
 visible range: entries, arithmetic mean, sample sigma (ddof=1, zero for
 one entry). Pre-binned statistics require ROOT moments, never reconstructed
-from bin centers. Weighted raw statistics are not supported. Explicit
+from bin centers. Weighted raw statistics are not supported. Gaussian fitting also accepts pre-binned nonnegative contents directly; without stored moments, only fitted statistics and bin-content sums are available. See the histogram reference for details. Explicit
 label_template takes precedence over automatic labels and accepts scalar
 metadata, label and id. Supply metadata=[{...}, ...] to draw_figure for
 in-memory custom fields. See [histograms](histograms.md) for fit keys and

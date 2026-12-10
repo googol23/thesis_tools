@@ -78,30 +78,80 @@ def test_fit_inheritance_and_disable():
         DatasetConfig.from_mapping({"source": {}, "type": "line"}, figure, {})
 
 
-def test_prebinned_and_weighted_rejected():
-    for data in ({"edges": np.array([0., 1.]), "values": np.array([2.])},
-                 {"x": np.array([1., 2.]), "weights": np.array([1., 1.])}):
-        with pytest.raises(ValueError, match="raw unweighted"):
-            fit_histogram(data, {"model": "gaussian"}, {})
+def test_weighted_rejected():
+    with pytest.raises(ValueError, match="event weights"):
+        fit_histogram({"x": np.array([1., 2.]), "weights": np.array([1., 1.])},
+                      {"model": "gaussian"}, {})
 
 
-def gaussian_curve(x, result, *, density=False):
-    """Continuous expected count in a sliding bin of the actual bin width."""
-    width = result["fit_bin_width"]
-    if width is None:
-        raise ValueError("Fit curve drawing requires uniform histogram bins")
-    y = gaussian_counts((x - width / 2, x + width / 2),
-                        result["fit_amplitude"], result["fit_mean"], result["fit_sigma"])
-    if density:
-        y = y / (result["fit_histogram_entries"] * width)
-    return y
+def binned_gaussian():
+    from thesis_tools.fitting import gaussian_counts
+    edges = np.linspace(2200., 2650., 46)
+    counts = gaussian_counts((edges[:-1], edges[1:]), 512., 2420., 45.)
+    return {"edges": edges, "values": counts}
 
 
-CURVES = {"gaussian": gaussian_curve}
+def test_prebinned_fit_preserves_counts():
+    data = binned_gaussian()
+    original = data["values"].copy()
+    result = fit_histogram(data, {"model": "gaussian", "range": [2200, 2650]}, {})
+    assert result["fit_input"] == "prebinned"
+    assert result["fit_mean"] == pytest.approx(2420.)
+    assert result["fit_sigma"] == pytest.approx(45.)
+    assert result["fit_entries"] == pytest.approx(original.sum())
+    np.testing.assert_array_equal(data["values"], original)
 
 
-def evaluate_fit_curve(result, config, options):
-    """Evaluate the successful model only over its selected bin interval."""
-    x = np.linspace(result["fit_bin_min"], result["fit_bin_max"], config["points"])
-    y = CURVES[result["fit_model"]](x, result, density=options.get("density", False))
-    return x, y
+def test_prebinned_fit_and_curve_without_moments():
+    from thesis_tools.plot_api import draw_figure
+    from matplotlib.colors import to_rgba
+    cfg = DatasetConfig.from_arrays("histogram_1d", label="gain", statistics=True,
+                                     fit={"model": "gaussian", "draw": True},
+                                     style={"color": "red"})
+    data = binned_gaussian()
+    resolved, stats = resolve_histogram_label(cfg, data, {})
+    assert "entries" not in stats and "raw_mean" not in stats
+    assert stats["mean"] == pytest.approx(2420.)
+    assert stats["bin_content_sum"] == pytest.approx(data["values"].sum())
+    with draw_figure([(cfg, data)]) as (_, ax):
+        assert len(ax.lines) == 1
+        assert to_rgba(ax.lines[0].get_color()) == to_rgba("red")
+        assert "2420" in ax.patches[0].get_label()
+
+
+def test_prebinned_root_moments_remain_distinct():
+    data = {**binned_gaussian(), "root_mean": 2400., "root_sigma": 50., "root_entries": 512.}
+    cfg = DatasetConfig.from_arrays("histogram_1d", statistics=True, fit={"model": "gaussian"})
+    _, stats = resolve_histogram_label(cfg, data, {})
+    assert stats["raw_mean"] == 2400.
+    assert stats["raw_sigma"] == 50.
+    assert stats["entries"] == 512.
+    assert stats["mean"] == pytest.approx(2420.)
+
+
+def test_prebinned_negative_counts_and_rebinning_rejected():
+    data = binned_gaussian()
+    with pytest.raises(ValueError, match="rebinned"):
+        fit_histogram(data, {"model": "gaussian"}, {"bins": 20})
+    data["values"][0] = -1
+    with pytest.raises(ValueError, match="nonnegative"):
+        fit_histogram(data, {"model": "gaussian"}, {})
+
+
+def test_prebinned_missing_moments_fallback_rejected():
+    cfg = DatasetConfig.from_arrays("histogram_1d", fit={"model": "gaussian", "on_failure": "raw"})
+    with pytest.raises(ValueError, match="fallback unavailable"):
+        resolve_histogram_label(cfg, {"edges": np.array([0., 1.]), "values": np.array([2.])}, {})
+
+
+def test_ascii_prebinned_render(tmp_path):
+    data = binned_gaussian()
+    np.savetxt(tmp_path / "gain.txt", np.column_stack(((data["edges"][:-1] + data["edges"][1:]) / 2, data["values"])))
+    figure = {"type": "histogram_1d", "output": "gain.png", "statistics": True,
+              "fit": {"model": "gaussian", "draw": True},
+              "datasets": [{"label": "gain", "source": {"file": "gain.txt", "format": "ascii"}}]}
+    output = render(figure, {"data": tmp_path, "output": tmp_path / "out", "style": {}})
+    record = json.loads(output.with_name(output.name + ".json").read_text())
+    stats = record["extraction_metadata"]["datasets"][0]["values"]
+    assert stats["fit_input"] == "prebinned"
+    assert stats["fit_mean"] == pytest.approx(2420.)

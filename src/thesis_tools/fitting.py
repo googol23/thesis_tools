@@ -1,4 +1,4 @@
-"""Numerical fits of raw 1D histogram counts; independent of rendering."""
+"""Numerical fits of raw and pre-binned 1D histogram counts; independent of rendering."""
 import warnings
 
 import numpy as np
@@ -89,10 +89,21 @@ def validate_fit_config(config):
 
 def fit_histogram(data, config, options):
     config = validate_fit_config(config)
-    if "edges" in data or "weights" in data or options.get("cumulative", False):
-        raise ValueError("Fits require raw unweighted noncumulative 1D histograms")
-    counts, edges = np.histogram(data["x"], bins=options.get("bins", 10),
-                                 range=options.get("range"))
+    if "weights" in data or options.get("cumulative", False):
+        raise ValueError("Fits require noncumulative 1D histograms without event weights")
+    prebinned = "edges" in data
+    if prebinned:
+        if any(key in options for key in ("bins", "range", "density")):
+            raise ValueError("Pre-binned histogram cannot be rebinned or normalized implicitly")
+        counts = np.asarray(data["values"], dtype=float)
+        edges = np.asarray(data["edges"], dtype=float)
+        if (counts.ndim != 1 or edges.ndim != 1 or len(edges) != len(counts) + 1
+                or not np.isfinite(counts).all() or not np.isfinite(edges).all()
+                or np.any(np.diff(edges) <= 0) or np.any(counts < 0)):
+            raise ValueError("Pre-binned fits require finite nonnegative counts and increasing bin edges")
+    else:
+        counts, edges = np.histogram(data["x"], bins=options.get("bins", 10),
+                                     range=options.get("range"))
     widths = np.diff(edges)
     uniform = bool(np.allclose(widths, widths[0], rtol=1e-7, atol=0))
     if config["draw"]:
@@ -112,10 +123,11 @@ def fit_histogram(data, config, options):
     result = MODELS[config["model"]](lo, hi, y)
     return {**result, "fit_success": True, "fit_model": config["model"],
             "fit_method": "integrated_bin_count_least_squares",
-            "fit_entries": int(y.sum()), "fit_bins": len(y),
+            "fit_input": "prebinned" if prebinned else "raw",
+            "fit_entries": float(y.sum()) if prebinned else int(y.sum()), "fit_bins": len(y),
             "fit_bin_min": float(lo[0]), "fit_bin_max": float(hi[-1]),
             "fit_bin_width": float(widths[0]) if uniform else None,
-            "fit_histogram_entries": int(counts.sum())}
+            "fit_histogram_entries": float(counts.sum()) if prebinned else int(counts.sum())}
 
 
 def gaussian_curve(x, result, *, density=False):
