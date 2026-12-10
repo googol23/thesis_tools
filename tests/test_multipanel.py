@@ -63,3 +63,56 @@ def test_yaml_render_and_provenance(tmp_path):
     assert [s["panel_id"] for s in record["sources"]] == ["A", "B"]
     assert [s["values"]["panel_id"] for s in record["extraction_metadata"]["datasets"]] == ["A", "B"]
     assert [s["source"]["filters"]["group"] for s in record["sources"]] == ["A", "B"]
+
+
+def test_approved_schema_defaults_and_shared_labels(tmp_path, monkeypatch):
+    from matplotlib.figure import Figure
+    from thesis_tools.multipanel import panel_definitions
+    (tmp_path / "data.csv").write_text("x,y,group\n1,2,A\n2,3,B\n")
+    style = {"figure": {"figsize": [6, 4]}, "multipanel": {
+        "figure": {"figsize": [5, 9]}, "layout": {"hspace": 0.2},
+        "panel_title": {"fontsize": 13}, "panel_label": {"fontweight": "bold"},
+        "legend": {"frameon": False}}}
+    figure = {"type": "multipanel", "output": "stack.png",
+              "layout": {"nrows": 2, "ncols": 1, "sharex": True},
+              "shared_labels": {"xlabel": "Shared X", "ylabel": "Shared Y"},
+              "legend": {"mode": "individual"},
+              "source_defaults": {"format": "csv", "file": "data.csv",
+                                  "columns": {"x": "x", "y": "y"}},
+              "panel_defaults": {"type": "scatter", "axes": {"ylim": [0, 5]},
+                                 "parameters": {"s": 30},
+                                 "source_defaults": {"filters": {}}},
+              "panels": [{"id": group, "title": group, "label": group.lower(),
+                          "datasets": [{"label": group, "source": {"filters": {"group": group}}}]}
+                         for group in ("A", "B")]}
+    project = {"data": tmp_path, "output": tmp_path / "out", "style": style}
+    assert classify(figure, project) == "configured"
+    config, cosmetics, definitions = panel_definitions(figure, style)
+    assert config.hspace == 0.2
+    assert cosmetics["figure"]["figsize"] == [5, 9]
+    assert definitions[0][1]["type"] == "scatter"
+    original = Figure.savefig
+    def inspect(fig, *args, **kwargs):
+        assert tuple(fig.get_size_inches()) == (5, 9)
+        assert [ax.get_title() for ax in fig.axes] == ["A", "B"]
+        assert fig.axes[0].title.get_fontsize() == 13
+        assert fig.axes[0].texts[0].get_fontweight() == "bold"
+        assert fig.axes[0].collections[0].get_sizes()[0] == 30
+        assert all(ax.get_legend() is not None for ax in fig.axes)
+        assert {t.get_text() for t in fig.texts} == {"Shared X", "Shared Y"}
+        return original(fig, *args, **kwargs)
+    monkeypatch.setattr(Figure, "savefig", inspect)
+    output = render(figure, project)
+    assert output.is_file()
+
+
+def test_panel_defaults_reject_unknown_keys():
+    from thesis_tools.multipanel import panel_definitions
+    with pytest.raises(ValueError, match="Unknown panel_defaults"):
+        panel_definitions({"layout": {"nrows": 1, "ncols": 1},
+                           "panel_defaults": {"typo": 1}}, {})
+
+
+def test_shared_label_validation():
+    with pytest.raises(ValueError, match="shared_labels"):
+        grid_positions(FigureConfig(1, 1, shared_labels={"wrong": "X"}), [PanelConfig("a")])

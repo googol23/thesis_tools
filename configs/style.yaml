@@ -42,3 +42,18 @@ palette:
     - '#F0E442'
     - '#000000'
     - '#0072B2'
+
+multipanel:
+  figure:
+    figsize: [8, 8]
+  layout:
+    hspace: 0.15
+    wspace: 0.15
+  panel_title:
+    fontsize: 12
+    fontweight: normal
+  panel_label:
+    fontsize: 12
+    fontweight: bold
+  legend:
+    frameon: false

@@ -24,6 +24,8 @@ class PanelConfig:
     overlays: list = field(default_factory=list)
     shared_histogram_bins: bool = False
     style: dict = field(default_factory=dict)
+    title: str | None = None
+    label: str | None = None
 
 
 @dataclass(frozen=True)
@@ -38,6 +40,7 @@ class FigureConfig:
     hspace: float | None = None
     wspace: float | None = None
     legend: dict = field(default_factory=dict)
+    shared_labels: dict = field(default_factory=dict)
 
 
 def _positive_int(value):
@@ -78,8 +81,11 @@ def grid_positions(config, panels):
     if not isinstance(config.legend, dict):
         raise ValueError("Figure legend must be a mapping")
     mode = config.legend.get("mode", "panel")
-    if mode not in ("panel", "shared", "none"):
-        raise ValueError("legend.mode must be panel, shared or none")
+    if mode not in ("panel", "individual", "shared", "none"):
+        raise ValueError("legend.mode must be individual, shared or none (panel is an alias)")
+    if (not isinstance(config.shared_labels, dict) or set(config.shared_labels) - {"xlabel", "ylabel"}
+            or any(not isinstance(v, str) for v in config.shared_labels.values())):
+        raise ValueError("shared_labels supports string xlabel and ylabel")
     slot = config.legend.get("position")
     if slot is not None:
         if mode != "shared":
@@ -120,9 +126,21 @@ def panel_definitions(figure, global_style):
     """
     if figure.get("datasets") or figure.get("generator"):
         raise ValueError("Multipanel figures use panels, not top-level datasets or generators")
-    style = merge(global_style, figure.get("style", {}))
+    # Global cosmetics, multi-panel defaults, then explicit figure overrides.
+    local_style = figure.get("style", {})
+    profile = merge(global_style.get("multipanel", {}), local_style.get("multipanel", {}))
+    style = merge(merge(global_style, profile), local_style)
     layout = merge(style.get("layout", {}), figure.get("layout", {}))
-    config = FigureConfig(**layout, legend=figure.get("legend", {}))
+    config = FigureConfig(**layout, legend=figure.get("legend", {}),
+                          shared_labels=figure.get("shared_labels", {}))
+    defaults = figure.get("panel_defaults", {})
+    if not isinstance(defaults, dict):
+        raise ValueError("panel_defaults must be a mapping")
+    allowed_defaults = {"type", "title", "axes", "legend", "overlays", "style",
+                        "source_defaults", "parameters", "statistics", "label_template",
+                        "fit", "shared_histogram_bins", "datasets"}
+    if set(defaults) - allowed_defaults:
+        raise ValueError("Unknown panel_defaults keys: " + ", ".join(sorted(set(defaults) - allowed_defaults)))
     panels = figure.get("panels")
     if not isinstance(panels, list) or not panels:
         raise ValueError("Multipanel figures require a nonempty panels list")
@@ -130,32 +148,35 @@ def panel_definitions(figure, global_style):
     for i, raw in enumerate(panels):
         if not isinstance(raw, dict):
             raise ValueError("Panel must be a mapping")
-        allowed = {"id", "type", "position", "rowspan", "colspan", "title", "axes",
+        allowed = {"id", "type", "position", "rowspan", "colspan", "title", "label", "axes",
                    "legend", "overlays", "style", "source_defaults", "parameters",
                    "statistics", "label_template", "fit", "shared_histogram_bins", "datasets"}
         if set(raw) - allowed:
             raise ValueError("Unknown panel keys: " + ", ".join(sorted(set(raw) - allowed)))
         effective = {k: deepcopy(figure[k]) for k in ("source_defaults", "parameters", "statistics",
                      "label_template", "fit", "shared_histogram_bins", "axes", "overlays") if k in figure}
-        effective = merge(effective, raw)
+        effective = merge(merge(effective, defaults), raw)
         if effective.get("type") not in PLOT_TYPES:
             raise ValueError("Panel requires a standard plot type")
         if not isinstance(effective.get("datasets"), list) or not effective["datasets"]:
             raise ValueError("Panel requires a nonempty datasets list")
         # Only per-panel artist defaults and axis/legend cosmetics are local.
-        local = raw.get("style", {})
+        local = effective.get("style", {})
         if not isinstance(local, dict) or set(local) - {"plot_types", "palette", "axes", "legend"}:
             raise ValueError("Panel style supports plot_types, palette, axes and legend")
         panel_style = merge(style, local)
         axes = merge(panel_style.get("axes", {}), effective.get("axes", {}))
-        if "title" in raw:
-            axes["title"] = raw["title"]
+        title = effective.get("title")
+        if title is None:
+            title = axes.pop("title", None)
+        else:
+            axes.pop("title", None)
         panel = PanelConfig(id=raw.get("id", f"panel_{i}"), position=raw.get("position"),
                             rowspan=raw.get("rowspan", 1), colspan=raw.get("colspan", 1),
-                            axes=axes, legend=merge(panel_style.get("legend", {}), raw.get("legend", {})),
+                            axes=axes, legend=merge(panel_style.get("legend", {}), effective.get("legend", {})),
                             overlays=effective.get("overlays", []),
                             shared_histogram_bins=effective.get("shared_histogram_bins", False),
-                            style=panel_style)
+                            style=panel_style, title=title, label=raw.get("label"))
         validate_overlays(panel.overlays)
         result.append((panel, effective))
     grid_positions(config, [p for p, _ in result])
@@ -216,7 +237,14 @@ def draw_multipanel_prepared(config, panels, *, style=None):
                     axes.update(settings.get((a, key), {}))
                 draw_prepared(fig, ax, pairs, axes=axes, overlays=p.overlays,
                               legend={k: v for k, v in p.legend.items() if k != "show"},
-                              show_legend=mode == "panel" and p.legend.get("show", True))
+                              show_legend=mode in ("panel", "individual") and p.legend.get("show", True))
+                if p.title is not None:
+                    ax.set_title(p.title, **style.get("panel_title", {}))
+                if p.label is not None:
+                    label_style = {"x": 0.02, "y": 0.98, "ha": "left", "va": "top",
+                                   **style.get("panel_label", {})}
+                    x, y = label_style.pop("x"), label_style.pop("y")
+                    ax.text(x, y, p.label, transform=ax.transAxes, **label_style)
             # Shared tick labels only at the outer edge, for actual occupied cells.
             for p, _ in panels:
                 ax = axes_by_id[p.id]
@@ -249,6 +277,10 @@ def draw_multipanel_prepared(config, panels, *, style=None):
                         legend_ax.legend(list(handles.values()), list(handles), **opts)
                 elif handles:
                     fig.legend(list(handles.values()), list(handles), **opts)
+            if "xlabel" in config.shared_labels:
+                fig.supxlabel(config.shared_labels["xlabel"])
+            if "ylabel" in config.shared_labels:
+                fig.supylabel(config.shared_labels["ylabel"])
             yield fig, axes_by_id
         finally:
             plt.close(fig)
@@ -262,6 +294,8 @@ def draw_multipanel(config, panels, *, style=None):
     Panel style may override palette; no YAML or source files are required.
     """
     style = style or {}
+    # Direct callers inherit the same cosmetic profile as file-based figures.
+    style = merge(style, style.get("multipanel", {}))
     resolved = []
     for panel, pairs in panels:
         loaded = prepare_datasets(pairs, merge(style, panel.style),
