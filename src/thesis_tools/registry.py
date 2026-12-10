@@ -30,6 +30,18 @@ def classify(figure, project):
         except (KeyError, TypeError, ValueError):
             return "invalid-config"
         return "configured" if all(p.is_file() for p in [script, *inputs.values(), *deps]) else "missing-data"
+    if figure.get("type") == "multipanel":
+        from .multipanel import panel_definitions
+        try:
+            _, _, panels = panel_definitions(figure, project.get("style", {}))
+            safe_output(project["output"], figure["output"])
+            statuses = [classify({**definition, "output": figure["output"]},
+                                 {**project, "style": panel.style})
+                        for panel, definition in panels]
+            return next((s for s in ("invalid-config", "missing-data", "extraction-required")
+                         if s in statuses), "configured")
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return "invalid-config"
     if figure.get("type") not in PLOT_TYPES:
         return "invalid-config"
     datasets = figure.get("datasets", [])

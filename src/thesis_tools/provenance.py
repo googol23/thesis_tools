@@ -31,8 +31,16 @@ def manifest(figure, project, output):
         sources.extend({"role": "input", "id": key, "path": str(path), "sha256": fingerprint(path)}
                        for key, path in inputs.items())
         sources.extend({"role": "dependency", "path": str(path), "sha256": fingerprint(path)} for path in deps)
-    for ds in figure.get("datasets", []):
-        cfg = DatasetConfig.from_mapping(ds, figure, merge(project["style"], figure.get("style", {})))
+    if figure.get("type") == "multipanel":
+        from .multipanel import panel_definitions
+        _, _, panels = panel_definitions(figure, project["style"])
+        definitions = [(panel.id, definition, panel.style) for panel, definition in panels]
+    else:
+        definitions = [(None, figure, merge(project["style"], figure.get("style", {})))]
+    for panel_id, definition, style in definitions:
+      start = len(sources)
+      for ds in definition.get("datasets", []):
+        cfg = DatasetConfig.from_mapping(ds, definition, style)
         source = cfg.source
         path = project["data"] / source["file"]
         entry = {"id": ds.get("id"), "source": source, "origin": ds.get("origin", "unspecified")}
@@ -52,6 +60,9 @@ def manifest(figure, project, output):
             script, deps = extractor_paths(source, project)
             sources.append({"role": "extractor", "id": ds.get("id"), "path": str(script), "sha256": fingerprint(script)})
             sources.extend({"role": "extractor_dependency", "id": ds.get("id"), "path": str(dep), "sha256": fingerprint(dep)} for dep in deps)
+      if panel_id is not None:
+        for entry in sources[start:]:
+            entry["panel_id"] = panel_id
     return {"schema_version": 1, "figure": figure, "global_style": project["style"],
             "sources": sources, "output": output.name,
             "output_sha256": fingerprint(output),

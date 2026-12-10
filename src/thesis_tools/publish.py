@@ -71,7 +71,7 @@ def _plan(project, ids, include_unreferenced):
         if figure.get("type") in ("unclassified", "static"):
             skip("skipped", "not a renderable definition")
             continue
-        if figure.get("type") not in PLOT_TYPES | IMAGE_TYPES | {"python"}:
+        if figure.get("type") not in PLOT_TYPES | IMAGE_TYPES | {"python", "multipanel"}:
             skip("invalid", "unsupported figure type")
             continue
         try:

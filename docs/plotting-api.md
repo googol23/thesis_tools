@@ -156,3 +156,5 @@ renderer when provenance and Overleaf integration are required.
 See also [dataset configuration](dataset-config.md), [palette](palette.md),
 [overlays](overlays.md), [extractors](extractors.md) and
 [generators](generators.md).
+
+For GridSpec-based multi-panel composition, see [multi-panel figures](multipanel.md).

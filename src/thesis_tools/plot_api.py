@@ -77,7 +77,7 @@ def figure_context(style):
             plt.close(fig)
 
 
-def draw_prepared(fig, ax, datasets, *, axes=None, overlays=None, legend=None):
+def draw_prepared(fig, ax, datasets, *, axes=None, overlays=None, legend=None, show_legend=True):
     """Draw resolved datasets onto caller-owned axes and finalize decorations."""
     axes = dataset_axes(datasets, axes or {})
     overlays = [] if overlays is None else overlays
@@ -85,7 +85,7 @@ def draw_prepared(fig, ax, datasets, *, axes=None, overlays=None, legend=None):
     artists = [draw_dataset(fig, ax, data, cfg) for cfg, data in datasets]
     configure_axes(ax, axes)
     draw_overlays(ax, overlays)
-    if ax.get_legend() is None and ax.get_legend_handles_labels()[0]:
+    if show_legend and ax.get_legend() is None and ax.get_legend_handles_labels()[0]:
         ax.legend(**(legend or {}))
     return artists
 

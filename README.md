@@ -254,3 +254,7 @@ See [reference line overlays](docs/overlays.md) for identity lines, thresholds, 
 ## Publish regenerated figures
 
 See [Publishing generated figures](docs/publish.md) for the reviewed dry-run and apply workflow.
+
+## Multi-panel figures
+
+See [multi-panel layout and configuration](docs/multipanel.md) for declarative grids and the direct Python API.

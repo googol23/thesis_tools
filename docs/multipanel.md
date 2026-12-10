@@ -1,0 +1,116 @@
+# Multi-panel figures
+
+Use type: multipanel to compose standard plot types on a GridSpec grid.
+No additional dependency or custom generator is needed. Existing single-panel
+definitions are unchanged.
+
+```yaml
+noise_stack:
+  type: multipanel
+  output: images/noise_stack.png
+  style:
+    figure:
+      figsize: [7, 18]
+  layout:
+    nrows: 5
+    ncols: 1
+    sharex: true
+    sharey: true
+    hspace: 0.08
+  axes:
+    ylabel: "P-side ENC [e]"
+  source_defaults:
+    format: csv
+    file: module_test_results.csv
+    delimiter: ","
+    filters: {}
+    columns:
+      x: AVERAGE_ADC_ENC_N-side_mean
+      y: AVERAGE_ADC_ENC_P-side_mean
+  overlays:
+    - {type: line, slope: 1, intercept: 0}
+  panels:
+    - id: all
+      type: scatter
+      title: All modules
+      datasets:
+        - {label: All, source: {}}
+    - id: size22
+      type: scatter
+      title: 2.2 cm
+      datasets:
+        - {label: 2.2 cm, source: {filters: {SENSOR_SIZE: 2.2}}}
+    - id: size42
+      type: scatter
+      title: 4.2 cm
+      datasets:
+        - {label: 4.2 cm, source: {filters: {SENSOR_SIZE: 4.2}}}
+    - id: size62
+      type: scatter
+      title: 6.2 cm
+      datasets:
+        - {label: 6.2 cm, source: {filters: {SENSOR_SIZE: 6.2}}}
+    - id: size124
+      type: scatter
+      title: 12.4 cm
+      axes: {xlabel: "N-side ENC [e]"}
+      datasets:
+        - {label: 12.4 cm, source: {filters: {SENSOR_SIZE: 12.4}}}
+```
+
+Layout accepts nrows/ncols (positive integers), sharex/sharey (false, true,
+all, none, row, col), width_ratios/height_ratios, hspace/wspace. Layout defaults
+may live in global style.layout or figure.style.layout. A panel accepts id
+(default panel_0 etc.), position [row,col] (zero-based), rowspan, colspan.
+Explicit cells are reserved before automatic row-major placement.
+Overlaps and overflow are rejected. Unoccupied cells have no axes.
+
+Panel type is any standard numerical plot type. Dataset type overrides work.
+Figure source_defaults, parameters, axes, statistics, label_template, fit,
+shared_histogram_bins and overlays are inherited by panels; mappings merge
+recursively, lists replace. Shared histogram bins apply within each panel.
+Panel title maps to axes.title. Global style axes apply to every panel;
+panel style supports plot_types, palette, axes, legend. Global/figure style
+sets rcParams, figure size, export, and default artist cosmetics. Color
+cycles reset per panel; semantic roles preserve consistent colors.
+Shared axis settings must agree when explicitly specified. Shared tick labels
+are suppressed on interior occupied rows/columns, not explicit axis labels.
+Panel legends default to inherited style.legend; panel legend.show false
+hides one. Top-level legend.mode is panel (default), none, or shared.
+Shared legend deduplicates labels (first artist wins); optional
+legend.position [row,col] reserves one grid cell. Without position the
+shared legend uses fig.legend; supply loc/bbox_to_anchor as needed.
+Legend cosmetic options at figure level apply to shared mode only.
+
+## Python API
+
+```python
+from thesis_tools.dataset_config import DatasetConfig
+from thesis_tools.multipanel import FigureConfig, PanelConfig, draw_multipanel
+from thesis_tools.config import load_mapping
+
+style = load_mapping("integration/style.yaml")
+cfg = DatasetConfig.from_arrays("scatter", global_style=style)
+panels = [
+    (PanelConfig(id=str(i), axes={"title": f"Panel {i}"}),
+     [(cfg, {"x": [1, 2], "y": [i, i+1]})])
+    for i in range(5)
+]
+with draw_multipanel(FigureConfig(5, 1, sharex=True), panels, style=style) as (fig, axes):
+    fig.savefig("stack.png", **style.get("export", {}))
+```
+
+Arrays in this example are illustrative. Direct Python callers supply resolved
+dataset configs (from_arrays), panel settings and style explicitly. The
+context closes the figure on exit. Axes are returned by panel ID.
+File rendering uses a single extraction context across panels, and adds
+panel_id to source fingerprints and dataset metadata. Validate/render and
+inventory classification support multipanel. Existing publication code
+recognizes the type, but no publishing action is performed by rendering.
+
+Initial limitations: no nested grids, custom generator panels, categorical
+geometry or bar charts, figure-wide shared colorbar, or cross-panel bin
+sharing. Panel rcParams/figure overrides are not supported. Shared legend
+deduplication is by label, so use identical labels only for equivalent
+artists. For shared row/column groups, a spanning panel belongs to its
+starting row/column. All panels use one Matplotlib figure.

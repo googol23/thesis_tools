@@ -1,0 +1,271 @@
+"""Declarative grid layout and reusable multi-panel composition."""
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from copy import deepcopy
+import math
+
+import matplotlib
+from .config import merge
+from .dataset_config import DatasetConfig, PLOT_TYPES
+from .plot_api import prepare_datasets, resolve_dataset, draw_prepared, dataset_axes
+from .palette import resolve_palette, palette_rcparams
+from .overlays import validate_overlays
+
+
+@dataclass(frozen=True)
+class PanelConfig:
+    """One panel's settings; position uses zero-based (row, column)."""
+    id: str
+    position: tuple | None = None
+    rowspan: int = 1
+    colspan: int = 1
+    axes: dict = field(default_factory=dict)
+    legend: dict = field(default_factory=dict)
+    overlays: list = field(default_factory=list)
+    shared_histogram_bins: bool = False
+    style: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class FigureConfig:
+    """Grid settings and optional shared legend, independent of data loading."""
+    nrows: int
+    ncols: int
+    sharex: bool | str = False
+    sharey: bool | str = False
+    width_ratios: list | None = None
+    height_ratios: list | None = None
+    hspace: float | None = None
+    wspace: float | None = None
+    legend: dict = field(default_factory=dict)
+
+
+def _positive_int(value):
+    return type(value) is int and value > 0
+
+
+def _cells(position, rowspan, colspan, config):
+    if (not isinstance(position, (list, tuple)) or len(position) != 2
+            or any(type(v) is not int or v < 0 for v in position)
+            or not _positive_int(rowspan) or not _positive_int(colspan)):
+        raise ValueError("Panel position and spans require nonnegative integer coordinates and positive spans")
+    r, c = position
+    if r + rowspan > config.nrows or c + colspan > config.ncols:
+        raise ValueError("Panel exceeds grid bounds")
+    return {(i, j) for i in range(r, r + rowspan) for j in range(c, c + colspan)}
+
+
+def grid_positions(config, panels):
+    """Reserve explicit cells first, then assign automatic cells row-major."""
+    if not _positive_int(config.nrows) or not _positive_int(config.ncols):
+        raise ValueError("Grid dimensions must be positive integers")
+    for value in (config.sharex, config.sharey):
+        if type(value) is not bool and value not in ("all", "row", "col", "none"):
+            raise ValueError("sharex/sharey must be boolean or all/row/col/none")
+    for values, length in ((config.width_ratios, config.ncols), (config.height_ratios, config.nrows)):
+        if values is not None and (not isinstance(values, (list, tuple)) or len(values) != length
+                or any(type(v) not in (int, float) or not math.isfinite(v) or v <= 0 for v in values)):
+            raise ValueError("Grid ratios must be positive finite numbers matching grid dimensions")
+    for gap in (config.hspace, config.wspace):
+        if gap is not None and (type(gap) not in (int, float) or not math.isfinite(gap) or gap < 0):
+            raise ValueError("Grid spacing must be nonnegative and finite")
+    if not panels or any(not isinstance(p.id, str) or not p.id for p in panels):
+        raise ValueError("At least one named panel is required")
+    if len({p.id for p in panels}) != len(panels):
+        raise ValueError("Duplicate panel ID")
+    occupied = set()
+    positions = {}
+    if not isinstance(config.legend, dict):
+        raise ValueError("Figure legend must be a mapping")
+    mode = config.legend.get("mode", "panel")
+    if mode not in ("panel", "shared", "none"):
+        raise ValueError("legend.mode must be panel, shared or none")
+    slot = config.legend.get("position")
+    if slot is not None:
+        if mode != "shared":
+            raise ValueError("Legend position requires shared mode")
+        occupied |= _cells(slot, 1, 1, config)
+    for panel in panels:
+        if not _positive_int(panel.rowspan) or not _positive_int(panel.colspan):
+            raise ValueError("Panel spans must be positive integers")
+        if panel.position is not None:
+            cells = _cells(panel.position, panel.rowspan, panel.colspan, config)
+            if occupied & cells:
+                raise ValueError("Overlapping panel or legend cells")
+            occupied |= cells
+            positions[panel.id] = tuple(panel.position)
+    for panel in panels:
+        if panel.id in positions:
+            continue
+        for r in range(config.nrows):
+            for c in range(config.ncols):
+                if r + panel.rowspan > config.nrows or c + panel.colspan > config.ncols:
+                    continue
+                cells = _cells((r, c), panel.rowspan, panel.colspan, config)
+                if not occupied & cells:
+                    positions[panel.id] = (r, c)
+                    occupied |= cells
+                    break
+            if panel.id in positions:
+                break
+        if panel.id not in positions:
+            raise ValueError("No free grid cells for panel " + panel.id)
+    return positions
+
+
+def panel_definitions(figure, global_style):
+    """Resolve YAML panel defaults; return layout, figure style and panel mappings.
+
+    The same mappings are consumed by classification, rendering and provenance.
+    """
+    if figure.get("datasets") or figure.get("generator"):
+        raise ValueError("Multipanel figures use panels, not top-level datasets or generators")
+    style = merge(global_style, figure.get("style", {}))
+    layout = merge(style.get("layout", {}), figure.get("layout", {}))
+    config = FigureConfig(**layout, legend=figure.get("legend", {}))
+    panels = figure.get("panels")
+    if not isinstance(panels, list) or not panels:
+        raise ValueError("Multipanel figures require a nonempty panels list")
+    result = []
+    for i, raw in enumerate(panels):
+        if not isinstance(raw, dict):
+            raise ValueError("Panel must be a mapping")
+        allowed = {"id", "type", "position", "rowspan", "colspan", "title", "axes",
+                   "legend", "overlays", "style", "source_defaults", "parameters",
+                   "statistics", "label_template", "fit", "shared_histogram_bins", "datasets"}
+        if set(raw) - allowed:
+            raise ValueError("Unknown panel keys: " + ", ".join(sorted(set(raw) - allowed)))
+        effective = {k: deepcopy(figure[k]) for k in ("source_defaults", "parameters", "statistics",
+                     "label_template", "fit", "shared_histogram_bins", "axes", "overlays") if k in figure}
+        effective = merge(effective, raw)
+        if effective.get("type") not in PLOT_TYPES:
+            raise ValueError("Panel requires a standard plot type")
+        if not isinstance(effective.get("datasets"), list) or not effective["datasets"]:
+            raise ValueError("Panel requires a nonempty datasets list")
+        # Only per-panel artist defaults and axis/legend cosmetics are local.
+        local = raw.get("style", {})
+        if not isinstance(local, dict) or set(local) - {"plot_types", "palette", "axes", "legend"}:
+            raise ValueError("Panel style supports plot_types, palette, axes and legend")
+        panel_style = merge(style, local)
+        axes = merge(panel_style.get("axes", {}), effective.get("axes", {}))
+        if "title" in raw:
+            axes["title"] = raw["title"]
+        panel = PanelConfig(id=raw.get("id", f"panel_{i}"), position=raw.get("position"),
+                            rowspan=raw.get("rowspan", 1), colspan=raw.get("colspan", 1),
+                            axes=axes, legend=merge(panel_style.get("legend", {}), raw.get("legend", {})),
+                            overlays=effective.get("overlays", []),
+                            shared_histogram_bins=effective.get("shared_histogram_bins", False),
+                            style=panel_style)
+        validate_overlays(panel.overlays)
+        result.append((panel, effective))
+    grid_positions(config, [p for p, _ in result])
+    return config, style, result
+
+
+def _sharing_key(mode, position, axis):
+    if mode is True or mode == "all":
+        return "all"
+    if mode == "row":
+        return position[0]
+    if mode == "col":
+        return position[1]
+    return None
+
+
+@contextmanager
+def draw_multipanel_prepared(config, panels, *, style=None):
+    """Compose resolved panel datasets. Yields (figure, axes_by_panel_id)."""
+    import matplotlib.pyplot as plt
+    style = style or {}
+    panels = list(panels)
+    positions = grid_positions(config, [p for p, _ in panels])
+    groups = {"x": {}, "y": {}}
+    # Reject conflicting explicit limits/scales/ticks on shared axes.
+    settings = {}
+    for p, pairs in panels:
+        axes = dataset_axes(pairs, p.axes)
+        for axis in ("x", "y"):
+            key = _sharing_key(getattr(config, "share" + axis), positions[p.id], axis)
+            if key is not None:
+                shared = settings.setdefault((axis, key), {})
+                for suffix in ("lim", "scale", "ticks", "_major_step"):
+                    name = axis + suffix
+                    if name in axes:
+                        if name in shared and shared[name] != axes[name]:
+                            raise ValueError("Conflicting shared axis setting: " + name)
+                        shared[name] = axes[name]
+    with matplotlib.rc_context(palette_rcparams(style, resolve_palette(style))):
+        fig = plt.figure(**style.get("figure", {}))
+        try:
+            grid = fig.add_gridspec(config.nrows, config.ncols, width_ratios=config.width_ratios,
+                                   height_ratios=config.height_ratios, hspace=config.hspace,
+                                   wspace=config.wspace)
+            axes_by_id = {}
+            mode = config.legend.get("mode", "panel")
+            for p, pairs in panels:
+                r, c = positions[p.id]
+                keys = {a: _sharing_key(getattr(config, "share" + a), (r, c), a) for a in ("x", "y")}
+                ax = fig.add_subplot(grid[r:r+p.rowspan, c:c+p.colspan],
+                                     sharex=groups["x"].get(keys["x"]), sharey=groups["y"].get(keys["y"]))
+                axes_by_id[p.id] = ax
+                for a, key in keys.items():
+                    if key is not None:
+                        groups[a].setdefault(key, ax)
+                axes = dict(p.axes)
+                for a, key in keys.items():
+                    axes.update(settings.get((a, key), {}))
+                draw_prepared(fig, ax, pairs, axes=axes, overlays=p.overlays,
+                              legend={k: v for k, v in p.legend.items() if k != "show"},
+                              show_legend=mode == "panel" and p.legend.get("show", True))
+            # Shared tick labels only at the outer edge, for actual occupied cells.
+            for p, _ in panels:
+                ax = axes_by_id[p.id]
+                r, c = positions[p.id]
+                for a in ("x", "y"):
+                    key = _sharing_key(getattr(config, "share" + a), (r, c), a)
+                    if key is None:
+                        continue
+                    others = [(q, positions[q.id]) for q, _ in panels if q.id != p.id
+                              and _sharing_key(getattr(config, "share" + a), positions[q.id], a) == key]
+                    if a == "x" and any(rr >= r+p.rowspan and cc < c+p.colspan and cc+q.colspan > c
+                                         for q, (rr, cc) in others):
+                        ax.tick_params(labelbottom=False)
+                    if a == "y" and any(cc+q.colspan <= c and rr < r+p.rowspan and rr+q.rowspan > r
+                                         for q, (rr, cc) in others):
+                        ax.tick_params(labelleft=False)
+            if mode == "shared":
+                handles = {}
+                for ax in axes_by_id.values():
+                    for handle, label in zip(*ax.get_legend_handles_labels()):
+                        handles.setdefault(label, handle)
+                opts = merge(style.get("legend", {}), {k: v for k, v in config.legend.items()
+                                                       if k not in ("mode", "position")})
+                slot = config.legend.get("position")
+                if slot is not None:
+                    legend_ax = fig.add_subplot(grid[slot[0], slot[1]])
+                    legend_ax.axis("off")
+                    if handles:
+                        opts.setdefault("loc", "center")
+                        legend_ax.legend(list(handles.values()), list(handles), **opts)
+                elif handles:
+                    fig.legend(list(handles.values()), list(handles), **opts)
+            yield fig, axes_by_id
+        finally:
+            plt.close(fig)
+
+
+@contextmanager
+def draw_multipanel(config, panels, *, style=None):
+    """Direct Python API: panels are (PanelConfig, [(DatasetConfig, data), ...]).
+
+    Build dataset configurations with from_arrays using the desired merged style.
+    Panel style may override palette; no YAML or source files are required.
+    """
+    style = style or {}
+    resolved = []
+    for panel, pairs in panels:
+        loaded = prepare_datasets(pairs, merge(style, panel.style),
+                                  shared_histogram_bins=panel.shared_histogram_bins)
+        resolved.append((panel, [(resolve_dataset(cfg, data)[0], data) for cfg, data in loaded]))
+    with draw_multipanel_prepared(config, resolved, style=style) as result:
+        yield result
