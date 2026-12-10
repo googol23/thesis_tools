@@ -116,7 +116,7 @@ def test_prebinned_fit_and_curve_without_moments():
     with draw_figure([(cfg, data)]) as (_, ax):
         assert len(ax.lines) == 1
         assert to_rgba(ax.lines[0].get_color()) == to_rgba("red")
-        assert "2420" in ax.patches[0].get_label()
+        assert ax.patches[0].get_label() == f"gain: μ={stats['mean']:.3g}, σ={stats['sigma']:.3g}"
 
 
 def test_prebinned_root_moments_remain_distinct():
@@ -155,3 +155,12 @@ def test_ascii_prebinned_render(tmp_path):
     stats = record["extraction_metadata"]["datasets"][0]["values"]
     assert stats["fit_input"] == "prebinned"
     assert stats["fit_mean"] == pytest.approx(2420.)
+
+
+def test_prebinned_explicit_decimal_label():
+    from thesis_tools.plot_api import draw_figure
+    cfg = DatasetConfig.from_arrays("histogram_1d", label="gain", statistics=True,
+                                     label_template="{label}: ({fit_mean:.0f} ± {fit_sigma:.0f}) e/LSB",
+                                     fit={"model": "gaussian", "draw": True})
+    with draw_figure([(cfg, binned_gaussian())]) as (_, ax):
+        assert ax.patches[0].get_label() == "gain: (2420 ± 45) e/LSB"
