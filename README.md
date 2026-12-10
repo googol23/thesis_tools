@@ -240,7 +240,7 @@ Diagrams and photographs can be copied unchanged or optionally resized to a targ
 
 Python dataset extractors can transform raw measurement files into numerical arrays for standard plot templates. See [dataset extraction](docs/extractors.md).
 
-Standard plot methods consume a shared `DatasetConfig`. See [dataset configuration](docs/dataset-config.md) for mixed dataset types and the four-stage ENC line example.
+Standard plot methods consume a shared `DatasetConfig`. For direct Python use without a project YAML, see the [Python plotting API and per-type configuration reference](docs/plotting-api.md). See [dataset configuration](docs/dataset-config.md) for mixed dataset types and the four-stage ENC line example.
 
 See [IV histogram overlays](docs/iv-histograms.md) for directory extractors, shared histogram bins and statistical legends.
 

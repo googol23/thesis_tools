@@ -1,5 +1,7 @@
 # Dataset configuration
 
+For direct Python composition and the complete per-type data/artist option reference, see [Python plotting API](plotting-api.md).
+
 Each standard dataset is resolved into a DatasetConfig before loading or drawing.
 It contains id, kind, source, label, axes and artist options. Methods in
 plot_methods.py consume (fig, ax, data, config). Options are copied so a
@@ -22,9 +24,7 @@ relative to data.root. The figure declares 19 datasets including the reference,
 four totals, four current curves, four markers, four horizontal guides and
 the two shared noise curves. All are rendered through draw_line; no bespoke
 plotting macro is needed. The stage-specific leakage convention is unchanged.
-The calculated 90 ns values are plotted, but not interpolated into legend
-text in this version. Source defaults use explicit dependencies for provenance.
-Each dataset is extracted independently (no caching).
+The calculated 90 ns values are plotted and interpolated into the legend via label_template. Source defaults use explicit dependencies for provenance. Extractors share an optional per-render cache through the extraction context.
 
 ## Dynamic labels and extraction context
 

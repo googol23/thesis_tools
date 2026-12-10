@@ -9,6 +9,12 @@ PLOT_TYPES = frozenset({"line", "scatter", "errorbar", "histogram_1d", "histogra
 
 @dataclass(frozen=True)
 class DatasetConfig:
+    """Resolved data source and drawing options for one standard plot dataset.
+
+    Use from_mapping for file-backed data or from_arrays for in-memory data.
+    Options are Matplotlib keyword arguments specific to kind; see
+    docs/plotting-api.md for the supported data and option contracts.
+    """
     id: str
     kind: str
     source: dict
@@ -78,6 +84,28 @@ class DatasetConfig:
         return cls(str(dataset.get("id", "")), kind, deepcopy(source), label,
                    deepcopy(dataset.get("axes", {})), deepcopy(options), statistics, template, deepcopy(fit),
                    color_role=role, color_source=color_source)
+
+    @classmethod
+    def from_arrays(cls, kind, *, id="", label=None, style=None, parameters=None,
+                    axes=None, statistics=False, label_template=None, fit=None,
+                    color_role=None, global_style=None):
+        """Resolve configuration for arrays supplied by a Python caller.
+
+        No file, extractor or project configuration is required. The same
+        precedence and validation as from_mapping apply. Pass the same global
+        style to draw_figure to apply the figure settings and palette.
+        """
+        local = dict(style or {})
+        if color_role is not None:
+            local["color_role"] = color_role
+        dataset = {"id": id, "source": {}, "style": local,
+                   "axes": dict(axes or {}), "statistics": statistics,
+                   "label_template": label_template, "fit": fit}
+        if label is not None:
+            dataset["label"] = label
+        return cls.from_mapping(dataset,
+                                {"type": kind, "parameters": dict(parameters or {})},
+                                global_style or {})
 
     def artist_options(self):
         return deepcopy(self.options)

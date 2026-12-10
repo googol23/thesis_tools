@@ -1,0 +1,158 @@
+# Python plotting API
+
+## Architecture and review
+
+The public composition layer is thesis_tools.plot_api. It is independent of
+project YAML, LaTeX, file adapters and the CLI. The file-based renderer uses
+the same preparation and drawing functions. Numerical extraction remains
+separate. Use plot_methods for low-level drawing on an existing Axes;
+use plot_api.draw_figure for full figure composition.
+
+There is one resolved DatasetConfig for every standard plot type. Its
+options mapping is deliberately open to Matplotlib artist keyword arguments;
+it is not a closed schema. The table below defines the data contract,
+framework-specific behavior and useful artist options. Matplotlib validates
+remaining artist arguments. Do not mix options from different methods.
+No categorical bar plot is implemented yet.
+
+## Direct Python usage
+
+```python
+import numpy as np
+from thesis_tools.config import load_mapping
+from thesis_tools.dataset_config import DatasetConfig
+from thesis_tools.plot_api import draw_figure
+
+style = load_mapping("integration/style.yaml")  # optional; a Python dict also works
+n = np.array([1., 2., 2., 3., 4.])
+p = np.array([2., 3., 3., 4., 5.])
+datasets = [
+    (DatasetConfig.from_arrays("histogram_1d", id=side, label=side,
+        global_style=style, color_role=role, statistics=True,
+        parameters={"bins": 5, "range": [0, 5], "histtype": "step"}),
+     {"x": values})
+    for side, role, values in [("n-side", "n_side", n), ("p-side", "p_side", p)]
+]
+with draw_figure(datasets, style=style, shared_histogram_bins=True,
+                 axes={"xlabel": "Broken channels", "ylabel": "Modules", "yscale": "log"}) as (fig, ax):
+    fig.savefig("broken_channels.png", **style.get("export", {}))
+```
+
+All arrays above are illustrative. No project configuration or source file
+is required. To avoid YAML entirely, define the shared style as a Python
+mapping or load a trusted Python STYLE file with load_mapping(...,
+python_style=True). The caller owns output naming and provenance for direct
+Python use. draw_figure closes the figure when its context exits; save or
+display inside the context. The caller chooses the Matplotlib backend.
+The existing file-based rendering entry point selects Agg.
+
+## Configuration object
+
+| Field | Contract |
+|---|---|
+| id | String dataset identifier |
+| kind | line, scatter, errorbar, histogram_1d, histogram_2d, heatmap |
+| source | Resolved file adapter mapping; empty for in-memory data |
+| label | Static legend label, or 2D histogram colorbar label |
+| axes | Dataset xlabel/ylabel only; figure axes override conflicts |
+| options | Resolved artist keyword arguments, not source fields |
+| statistics | Boolean, 1D histogram only |
+| label_template | Optional scalar metadata format string |
+| fit | Optional validated 1D Gaussian fit mapping |
+| color_role | Semantic palette role for single-color plots |
+| color_source | Internal palette precedence state |
+| fit_result, fit_draw_options | Internal resolved fit state; not user input |
+
+Use DatasetConfig.from_mapping(dataset, figure, merged_style) for file-backed
+definitions; use DatasetConfig.from_arrays(kind, ...) for direct Python.
+The latter accepts id, label, style (dataset artist overrides), parameters
+(figure-level artist overrides), axes, statistics, label_template, fit,
+color_role and global_style. Supply global_style at construction and the
+same style to draw_figure. from_arrays does not read or store numerical
+arrays: pass them separately as (config, data) pairs. The dataclass is frozen
+but its nested dictionaries are mutable; use the factories and avoid
+mutating resolved fields. artist_options() returns a defensive copy.
+
+## Styling precedence
+
+Global style (rcParams, figure, plot_types, palette, legend, export) is a
+single mapping shared by Python and YAML. For YAML, figure.style recursively
+overrides global style before constructing configurations. Artist precedence
+is merged_style.plot_types[kind], then figure.parameters, then dataset.style.
+An explicit dataset color overrides a semantic role; a semantic role
+overrides inherited color; otherwise use inherited color or the central
+cycle. Only automatically colored datasets advance the deterministic cycle.
+Use global_style with from_arrays for the same precedence; use style for
+local artist overrides. Axes settings go in draw_figure(axes=...), not artist
+options. Standard plots currently do not merge global style.axes into
+figure axes; configure these explicitly. Global rcParams still apply.
+legend=... overrides the shared legend. export options are passed explicitly
+to fig.savefig by the Python caller. No rcParams changes leak after exit.
+
+## Standard plot methods and data contracts
+
+All draw_* methods use (fig, ax, data, config). Data is a mapping of numeric
+arrays. The full composition API validates nonempty finite real arrays.
+For x/y and weights the arrays must be 1D and of equal length. Errors can
+be scalar, length N, or (2,N), nonnegative. For individual low-level calls,
+validate_dataset and palette assignment are the caller's responsibility.
+The low-level methods do not set figure axes, legends or global styles.
+
+| kind / method | Required data | Optional data | Artist options (common examples) | Return |
+|---|---|---|---|---|
+| line / draw_line | x, y | none | color, linestyle, linewidth, marker, markersize, alpha, zorder, label | list of Line2D |
+| scatter / draw_scatter | x, y | none | s, marker, color/c, facecolors, edgecolors, linewidths, alpha, cmap, norm, vmin, vmax, zorder, label | PathCollection |
+| errorbar / draw_errorbar | x, y | xerr, yerr | fmt, color, ecolor, elinewidth, capsize, capthick, marker, linestyle, linewidth, alpha, label | ErrorbarContainer |
+| histogram_1d / draw_histogram (raw) | x | weights | bins, range, density, histtype, cumulative, orientation, rwidth, bottom, stacked, color, linewidth, alpha, label | (counts, edges, patches) |
+| histogram_1d / draw_histogram (pre-binned) | edges, values | root_mean, root_sigma, root_entries | histtype (step or stepfilled), fill, baseline, orientation, color, linewidth, linestyle, alpha, label | StepPatch |
+| histogram_2d / draw_histogram2d (raw) | x, y | weights | bins, range, density, cmin, cmax, cmap, norm, vmin, vmax | QuadMesh |
+| histogram_2d / draw_histogram2d (pre-binned) | xedges, yedges, values | none | shading, cmap, norm, vmin, vmax, alpha | QuadMesh |
+| heatmap / draw_heatmap | values (2D) | none | cmap, norm, vmin, vmax, origin, extent, aspect, interpolation, alpha | AxesImage |
+
+For pre-binned 1D data, edges are strictly increasing and len(edges) =
+len(values)+1; bins, range and density are rejected. Pre-binned 2D values
+have shape (len(xedges)-1, len(yedges)-1), x index first; the drawing method
+transposes them for pcolormesh. Raw-event binning and normalization options
+are rejected for pre-binned grids. Both 2D histogram methods add a colorbar;
+label is its title. Heatmaps add an unlabeled colorbar. Multiple 2D datasets
+produce multiple colorbars. Scatter ignores xerr/yerr; use errorbar to draw
+uncertainties. Do not pass weights/xerr/yerr again through artist options
+when a method already supplies them from data.
+
+The Matplotlib API is the authoritative reference for additional artist
+kwargs: [plot](https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.plot.html),
+[scatter](https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.scatter.html),
+[errorbar](https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.errorbar.html),
+[hist](https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.hist.html),
+[stairs](https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.stairs.html),
+[hist2d](https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.hist2d.html),
+[pcolormesh](https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.pcolormesh.html),
+[imshow](https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.imshow.html).
+
+## Statistics and fits
+
+For raw unweighted 1D histograms, statistics use the full sample, not the
+visible range: entries, arithmetic mean, sample sigma (ddof=1, zero for
+one entry). Pre-binned statistics require ROOT moments, never reconstructed
+from bin centers. Weighted raw statistics are not supported. Explicit
+label_template takes precedence over automatic labels and accepts scalar
+metadata, label and id. Supply metadata=[{...}, ...] to draw_figure for
+in-memory custom fields. See [histograms](histograms.md) for fit keys and
+constraints. Shared bins require raw 1D histograms with identical bins and
+range settings; combined data determine the shared edges.
+
+## Advanced composition
+
+prepare_datasets validates data, resolves palette colors and shared bins;
+resolve_dataset resolves labels and fits and returns metadata; figure_context
+creates styled figure/axes; draw_prepared draws already-resolved pairs,
+sets axes, overlays and legend. These helpers are also called by the YAML
+renderer. For a multi-panel figure, construct axes yourself under
+matplotlib.rc_context and call the low-level methods with resolved
+configurations. Direct Python calls do not execute extractors or generators,
+write render manifests or perform publication. Keep the project's YAML
+renderer when provenance and Overleaf integration are required.
+
+See also [dataset configuration](dataset-config.md), [palette](palette.md),
+[overlays](overlays.md), [extractors](extractors.md) and
+[generators](generators.md).

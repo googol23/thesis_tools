@@ -4,14 +4,17 @@ from .histograms import draw_histogram_1d, draw_histogram_2d
 
 
 def draw_line(fig, ax, data, config):
+    """Draw x/y as a line; return the list of Line2D artists."""
     return ax.plot(data["x"], data["y"], **config.artist_options())
 
 
 def draw_scatter(fig, ax, data, config):
+    """Draw x/y as points; return a PathCollection. Errors are not drawn."""
     return ax.scatter(data["x"], data["y"], **config.artist_options())
 
 
 def draw_errorbar(fig, ax, data, config):
+    """Draw x/y and optional xerr/yerr; return an ErrorbarContainer."""
     return ax.errorbar(data["x"], data["y"], xerr=data.get("xerr"),
                        yerr=data.get("yerr"), **config.artist_options())
 
@@ -81,6 +84,9 @@ def resolve_histogram_label(config, data, metadata):
 
 
 def draw_histogram(fig, ax, data, config):
+    """Draw raw samples or pre-binned 1D data, with optional statistics/fit.
+
+    Return ax.hist's tuple for raw samples or a StepPatch for pre-binned data."""
     # Direct callers retain the same label behavior as the render pipeline.
     if config.statistics or config.label_template is not None or config.fit is not None:
         config, _ = resolve_histogram_label(config, data, {})
@@ -104,6 +110,9 @@ def draw_histogram(fig, ax, data, config):
 
 
 def draw_histogram2d(fig, ax, data, config):
+    """Draw raw x/y events or a pre-binned grid; return the QuadMesh.
+
+    Adds a colorbar; config.label supplies its label."""
     image = draw_histogram_2d(ax, data, config.artist_options())
     colorbar = fig.colorbar(image, ax=ax)
     if config.label:
@@ -112,6 +121,9 @@ def draw_histogram2d(fig, ax, data, config):
 
 
 def draw_heatmap(fig, ax, data, config):
+    """Draw a 2D values array with imshow; return the AxesImage.
+
+    Adds an unlabeled colorbar."""
     options = config.artist_options()
     options.pop("label", None)
     image = ax.imshow(data["values"], **options)
@@ -125,4 +137,5 @@ METHODS = {"line": draw_line, "scatter": draw_scatter, "errorbar": draw_errorbar
 
 
 def draw_dataset(fig, ax, data, config):
+    """Dispatch a resolved DatasetConfig to the corresponding drawing method."""
     return METHODS[config.kind](fig, ax, data, config)
