@@ -89,6 +89,59 @@ figure axes; configure these explicitly. Global rcParams still apply.
 legend=... overrides the shared legend. export options are passed explicitly
 to fig.savefig by the Python caller. No rcParams changes leak after exit.
 
+## Equal data-unit aspect and automatic figure sizing
+
+For spatial plots such as sensor hitmaps, use axes.aspect: equal to make
+one unit of x the same physical length as one unit of y. Enable automatic
+figure sizing to adjust the canvas height to the final axis limits, while
+holding its width fixed:
+
+```yaml
+axes:
+  xlabel: X [cm]
+  ylabel: Y [cm]
+  aspect: equal
+style:
+  figure:
+    autosize_from_data_aspect: true
+    base_width: 4.0
+```
+
+These settings belong under the existing figure.style.figure mapping in
+YAML (or the figure mapping of the shared style file / Python style dict).
+The optional base_width is the full figure width in inches; if omitted,
+the width from figsize or Matplotlib's default is used. The configured
+figsize height is replaced. Optional min_height and max_height bound the
+full figure height in inches. A bound can leave unused space or reduce
+the usable axes width; it never stretches the data or changes the limits.
+
+The renderer calculates the height after drawing the datasets, colorbars,
+and axes settings. It uses the allocated plotting area, not simply the
+outer width times the data aspect ratio, so subplot margins and colorbar
+space are accounted for. With the same width, X span and layout, sensors
+of different Y extent have the same physical data-unit scale. Numeric
+positive axes.aspect values are also supported. Explicit xlim/ylim,
+including reversed limits, take precedence over the full data extent.
+
+Autosizing is opt-in and is supported for standard single-panel plots
+through both render and draw_figure. It requires linear X and Y axes, a
+fixed aspect, adjustable: box and no box_aspect. A logarithmic color
+normalization is independent of X/Y scaling and is supported. Use fixed
+subplot layout (the default; set style.figure.layout: none if an automatic
+layout engine was enabled). Tight/constrained/compressed layout engines,
+custom Python generators and multipanel autosizing are not supported;
+use explicit figure sizes there. Setting autosize_from_data_aspect: false
+disables an inherited autosizing policy.
+
+Export with bbox_inches: tight can crop the outer canvas to slightly
+different widths due to labels or colorbars; omit tight cropping if the
+exported canvas width must be identical across sensors. Similarly, use
+consistent LaTeX scaling to preserve the physical data-unit scale.
+
+For Python, pass the same figure mapping to draw_figure(style=...) and
+axes={"aspect": "equal"} to draw_figure. Low-level drawing functions do
+not resize caller-owned figures.
+
 ## Standard plot methods and data contracts
 
 All draw_* methods use (fig, ax, data, config). Data is a mapping of numeric

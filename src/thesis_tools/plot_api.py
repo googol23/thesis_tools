@@ -6,6 +6,7 @@ from copy import deepcopy
 import matplotlib
 import numpy as np
 from .axes import configure_axes
+from .figure_sizing import figure_options, autosize_figure
 from .config import merge
 from .overlays import draw_overlays, validate_overlays
 from .palette import assign_colors, palette_rcparams, resolve_palette, color_metadata
@@ -70,7 +71,8 @@ def figure_context(style):
     """
     import matplotlib.pyplot as plt
     with matplotlib.rc_context(palette_rcparams(style, resolve_palette(style))):
-        fig, ax = plt.subplots(**style.get("figure", {}))
+        options, _ = figure_options(style)
+        fig, ax = plt.subplots(**options)
         try:
             yield fig, ax
         finally:
@@ -111,4 +113,5 @@ def draw_figure(datasets, *, style=None, axes=None, legend=None, overlays=None,
     with figure_context(style) as (fig, ax):
         draw_prepared(fig, ax, resolved, axes=axes, overlays=overlays,
                       legend=merge(style.get("legend", {}), legend or {}))
+        autosize_figure(fig, ax, style)
         yield fig, ax

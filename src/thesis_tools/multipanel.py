@@ -6,6 +6,7 @@ import math
 
 import matplotlib
 from .config import merge
+from .figure_sizing import figure_options
 from .dataset_config import DatasetConfig, PLOT_TYPES
 from .plot_api import prepare_datasets, resolve_dataset, draw_prepared, dataset_axes
 from .palette import resolve_palette, palette_rcparams
@@ -216,7 +217,8 @@ def draw_multipanel_prepared(config, panels, *, style=None):
                             raise ValueError("Conflicting shared axis setting: " + name)
                         shared[name] = axes[name]
     with matplotlib.rc_context(palette_rcparams(style, resolve_palette(style))):
-        fig = plt.figure(**style.get("figure", {}))
+        options, _ = figure_options(style, allow_autosize=False)
+        fig = plt.figure(**options)
         try:
             grid = fig.add_gridspec(config.nrows, config.ncols, width_ratios=config.width_ratios,
                                    height_ratios=config.height_ratios, hspace=config.hspace,

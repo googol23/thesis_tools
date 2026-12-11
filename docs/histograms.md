@@ -88,6 +88,30 @@ sources. Existing CSV raw-event configurations still work. All source files
 are resolved relative to the project's data root (absolute paths also work).
 
 
+## Sensor hitmaps with equal spatial scale
+
+For pre-binned 2D hitmaps of different sensor heights, preserve the
+physical X/Y scale and automatically resize the figure using:
+
+```yaml
+axes:
+  xlabel: X [cm]
+  ylabel: Y [cm]
+  aspect: equal
+style:
+  figure:
+    autosize_from_data_aspect: true
+    base_width: 4.0
+parameters:
+  norm: log
+  cmap: inferno
+```
+
+No histogram rebinning or normalization of bin contents is performed;
+the logarithmic color normalization masks nonpositive bins. See
+[automatic figure sizing](plotting-api.md#equal-data-unit-aspect-and-automatic-figure-sizing)
+for optional height limits, layout requirements and export considerations.
+
 ## ROOT histogram statistics
 
 Set `statistics: true` at figure level (or on individual datasets) to

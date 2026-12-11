@@ -3,6 +3,7 @@ import matplotlib
 matplotlib.use("Agg")
 from .config import merge, safe_output
 from .axes import configure_axes
+from .figure_sizing import figure_options, autosize_figure
 from .overlays import draw_overlays, validate_overlays
 from .data import load_dataset
 from .extraction_context import ExtractionContext
@@ -75,6 +76,7 @@ def render(figure, project, *, overwrite=False, dry_run=False):
         profile = style.get("generators", {}).get(profile_name, {})
         style["figure"] = merge(merge(project["style"].get("figure", {}), profile.get("figure", {})),
                                 figure.get("style", {}).get("figure", {}))
+        figure_options(style, allow_autosize=False)
     output = safe_output(project["output"], figure["output"])
     metadata = output.with_name(output.name + ".json")
     if (output.exists() or metadata.exists()) and not overwrite:
@@ -116,6 +118,7 @@ def render(figure, project, *, overwrite=False, dry_run=False):
         else:
             draw_prepared(fig, ax, loaded, axes=figure.get("axes", {}), overlays=overlays,
                           legend=merge(style.get("legend", {}), figure.get("legend", {})))
+            autosize_figure(fig, ax, style)
         if not dry_run:
             output.parent.mkdir(parents=True, exist_ok=True)
             fig.savefig(output, **style.get("export", {}))
