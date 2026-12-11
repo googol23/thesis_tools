@@ -89,6 +89,44 @@ figure axes; configure these explicitly. Global rcParams still apply.
 legend=... overrides the shared legend. export options are passed explicitly
 to fig.savefig by the Python caller. No rcParams changes leak after exit.
 
+## Physical axes width for thesis figures
+
+To standardize the length of the X axis (the data rectangle, excluding
+labels, margins and colorbars), specify its physical width in inches:
+
+```yaml
+axes:
+  aspect: equal
+style:
+  figure:
+    axes_width: 3.0
+```
+
+This activates aspect-aware sizing without a separate autosize switch.
+The plotted axes are exactly 3 inches (76.2 mm) wide. The height is
+derived from the final axis limits and aspect. With equal aspect and
+identical X limits, all plots have the same physical data-unit scale.
+Font sizes, tick lengths and colorbar thickness are not scaled.
+The renderer reserves space for decorations and expands the surrounding
+canvas if they would otherwise be clipped. For this mode CLI export
+preserves the full canvas even when the shared export style specifies
+bbox_inches: tight; this prevents per-image cropping.
+
+Use the same axes_width in the shared style or individual figures.
+If placing PDFs in LaTeX, use their natural size or the same scale
+factor for all plots; specifying an identical outer width can change
+the physical axes size when decoration widths differ. Identical axis
+width does not imply identical outer canvas width for arbitrary labels.
+
+The mode supports fixed-aspect standard single-panel plots with linear
+X/Y axes, adjustable: box, no box_aspect, and fixed subplot layout.
+It cannot be combined with base_width, min_height or max_height,
+because those could conflict with the exact axes dimension.
+Setting autosize_from_data_aspect: false disables inherited sizing.
+For the direct Python API, use draw_figure with style.figure.axes_width
+and save with figure_sizing.figure_export_options(fig, style).
+Existing base_width configurations remain supported as described below.
+
 ## Equal data-unit aspect and automatic figure sizing
 
 For spatial plots such as sensor hitmaps, use axes.aspect: equal to make

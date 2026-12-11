@@ -6,27 +6,29 @@ from matplotlib.font_manager import FontProperties
 
 
 _AUTOSIZE_KEYS = ("autosize_from_data_aspect", "base_width", "min_height", "max_height",
-                  "margins_inches", "colorbar_width")
+                  "margins_inches", "colorbar_width", "axes_width")
 
 
 def figure_options(style, *, allow_autosize=True):
     """Separate renderer sizing policy from Matplotlib figure kwargs."""
     options = dict(style.get("figure", {}))
     sizing = {key: options.pop(key) for key in _AUTOSIZE_KEYS if key in options}
-    enabled = sizing.get("autosize_from_data_aspect", False)
+    enabled = sizing.get("autosize_from_data_aspect", "axes_width" in sizing)
     if type(enabled) is not bool:
         raise ValueError("figure.autosize_from_data_aspect must be a boolean")
     if not enabled:
         return options, None
     if not allow_autosize:
         raise ValueError("figure.autosize_from_data_aspect requires a standard single-panel figure")
-    for key in ("base_width", "min_height", "max_height", "colorbar_width"):
+    for key in ("base_width", "min_height", "max_height", "colorbar_width", "axes_width"):
         if key in sizing:
             value = sizing[key]
             if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
                 raise ValueError(f"figure.{key} must be a positive finite number")
     if sizing.get("min_height", 0) > sizing.get("max_height", math.inf):
         raise ValueError("figure.min_height must not exceed figure.max_height")
+    if "axes_width" in sizing and any(k in sizing for k in ("base_width", "min_height", "max_height")):
+        raise ValueError("figure.axes_width cannot be combined with base_width, min_height or max_height")
     margins = sizing.get("margins_inches", {})
     if not isinstance(margins, dict) or set(margins) - {"left", "right", "bottom", "top"}:
         raise ValueError("figure.margins_inches must map left/right/bottom/top to inches")
@@ -71,6 +73,65 @@ def _vertical_colorbars(ax, reference_height, sizing):
     return result
 
 
+def _set_colorbar_widths(fig, colorbars):
+    for cax, thickness in colorbars:
+        slot = cax.get_position(original=True)
+        if thickness > fig.get_figwidth() * slot.width:
+            raise ValueError("figure.colorbar_width exceeds the allocated colorbar space")
+        cax.set_box_aspect(fig.get_figheight() * slot.height / thickness)
+
+
+def _fit_axes_width(fig, ax, sizing, ratio):
+    """Keep the data rectangle exact, growing only the surrounding canvas.
+
+    Use the original subplot allocation to reserve colorbar space and the
+    style's physical margins. Measure decorations and expand margins if
+    needed, without rescaling the data rectangle or the fonts.
+    """
+    target = sizing["axes_width"]
+    reference_width, reference_height = map(float, fig.get_size_inches())
+    margins = _physical_margins(fig, reference_width, reference_height, sizing)
+    colorbars = _vertical_colorbars(ax, reference_height, sizing)
+    subplot = fig.subplotpars
+    fraction = ax.get_position(original=True).width / (subplot.right - subplot.left)
+    if not math.isfinite(fraction) or fraction <= 0:
+        raise ValueError("Automatic figure sizing requires a nonempty axes allocation")
+    # Leave a small physical safety clearance for renderer rounding.
+    pad = 2 / 72
+    for _ in range(8):
+        left, right, bottom, top = (margins[k] for k in ("left", "right", "bottom", "top"))
+        width = left + right + target / fraction
+        height = bottom + top + target * ratio
+        if not math.isfinite(width) or not math.isfinite(height) or min(width, height) <= 0:
+            raise ValueError("Cannot determine a finite positive figure size")
+        fig.set_size_inches(width, height)
+        fig.subplots_adjust(left=left / width, right=1 - right / width,
+                            bottom=bottom / height, top=1 - top / height)
+        _set_colorbar_widths(fig, colorbars)
+        fig.canvas.draw()
+        if not math.isclose(ax.bbox.width / fig.dpi, target, rel_tol=1e-7):
+            raise ValueError("figure.axes_width could not be preserved by this layout")
+        box = fig.get_tightbbox(fig.canvas.get_renderer())
+        # Tight bbox is measured in inches (unlike Axes.get_tightbbox).
+        overflow = {"left": pad - box.x0, "right": box.x1 + pad - width,
+                    "bottom": pad - box.y0, "top": box.y1 + pad - height}
+        if max(overflow.values()) <= 1e-6:
+            return
+        for key, amount in overflow.items():
+            margins[key] += max(0, amount)
+    raise ValueError("Cannot fit figure decorations without changing figure.axes_width")
+
+
+def figure_export_options(fig, style):
+    """Preserve the complete measured canvas for exact axes-width figures."""
+    options = dict(style.get("export", {}))
+    _, sizing = figure_options(style)
+    if sizing is not None and "axes_width" in sizing:
+        # A concrete Bbox bypasses both bbox_inches: tight and rcParams defaults.
+        options["bbox_inches"] = fig.bbox_inches.frozen()
+    return options
+
+
 def autosize_figure(fig, ax, style):
     """Fit figure height to the allocated data axes at fixed figure width.
 
@@ -91,6 +152,9 @@ def autosize_figure(fig, ax, style):
     ratio = float(aspect) * ax.get_data_ratio()
     if not math.isfinite(ratio) or ratio <= 0:
         raise ValueError("figure.autosize_from_data_aspect requires finite positive data aspect")
+    if "axes_width" in sizing:
+        _fit_axes_width(fig, ax, sizing, ratio)
+        return
     width = sizing.get("base_width", float(fig.get_figwidth()))
     reference_height = float(fig.get_figheight())
     margins = _physical_margins(fig, width, reference_height, sizing)
@@ -110,8 +174,4 @@ def autosize_figure(fig, ax, style):
         raise ValueError("figure.max_height leaves no vertical plotting area after margins")
     fig.set_size_inches(width, height)
     fig.subplots_adjust(bottom=bottom / height, top=1 - top / height)
-    for cax, thickness in colorbars:
-        slot = cax.get_position(original=True)
-        if thickness > width * slot.width:
-            raise ValueError("figure.colorbar_width exceeds the allocated colorbar space")
-        cax.set_box_aspect(height * slot.height / thickness)
+    _set_colorbar_widths(fig, colorbars)

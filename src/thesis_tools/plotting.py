@@ -3,7 +3,7 @@ import matplotlib
 matplotlib.use("Agg")
 from .config import merge, safe_output
 from .axes import configure_axes
-from .figure_sizing import figure_options, autosize_figure
+from .figure_sizing import figure_options, autosize_figure, figure_export_options
 from .overlays import draw_overlays, validate_overlays
 from .data import load_dataset
 from .extraction_context import ExtractionContext
@@ -121,7 +121,7 @@ def render(figure, project, *, overwrite=False, dry_run=False):
             autosize_figure(fig, ax, style)
         if not dry_run:
             output.parent.mkdir(parents=True, exist_ok=True)
-            fig.savefig(output, **style.get("export", {}))
+            fig.savefig(output, **figure_export_options(fig, style))
             record = manifest(figure, project, output)
             record["extraction_metadata"] = context.snapshot()
             write_manifest(metadata, record)

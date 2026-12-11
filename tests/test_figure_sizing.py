@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 import pytest
 
 from thesis_tools.dataset_config import DatasetConfig
-from thesis_tools.figure_sizing import autosize_figure, figure_options
+from thesis_tools.figure_sizing import autosize_figure, figure_options, figure_export_options
 from thesis_tools.plot_api import draw_figure
 from thesis_tools.plotting import render
 
@@ -165,3 +165,80 @@ def test_fixed_canvas_sensor_series(tmp_path):
     for width, bottom, bar_width, data_height, figure_height in geometries:
         assert (width, bottom, bar_width) == pytest.approx(geometries[0][:3])
         assert figure_height - data_height == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("with_colorbar", [False, True])
+def test_exact_axes_width_sensor_series(tmp_path, with_colorbar):
+    from PIL import Image
+    style = {"rcParams": {"font.size": 12, "axes.labelsize": 12},
+             "figure": {"figsize": [6.4, 4], "axes_width": 3.0},
+             "export": {"bbox_inches": "tight", "dpi": 150}}
+    if with_colorbar:
+        cfg = DatasetConfig.from_arrays("histogram_2d", label="Hits",
+                                         style={"norm": "log", "cmap": "inferno"})
+        data = {"xedges": [-3, 0, 3], "yedges": [-6, 0, 6],
+                "values": [[0, 1], [2, 20]]}
+    else:
+        cfg = DatasetConfig.from_arrays("line")
+        data = {"x": [-3, 3], "y": [-6, 6]}
+    sizes = []
+    for i, span in enumerate((4.2, 6.2, 12.4)):
+        axes = {"aspect": "equal", "xlim": [-3.1, 3.1], "ylim": [-span/2, span/2],
+                "xlabel": "X [cm]", "ylabel": "Y [cm]"}
+        with draw_figure([(cfg, data)], style=style, axes=axes) as (fig, ax):
+            fig.canvas.draw()
+            assert ax.bbox.width / fig.dpi == pytest.approx(3.0)
+            assert ax.bbox.height / fig.dpi == pytest.approx(3.0 * span / 6.2)
+            assert ax.get_xlim() == (-3.1, 3.1)
+            assert ax.get_ylim() == (-span/2, span/2)
+            box = fig.get_tightbbox(fig.canvas.get_renderer())
+            assert box.x0 >= 0 and box.y0 >= 0
+            assert box.x1 <= fig.get_figwidth() and box.y1 <= fig.get_figheight()
+            path = tmp_path / f"exact_{i}.png"
+            fig.savefig(path, **figure_export_options(fig, style))
+            with Image.open(path) as image:
+                sizes.append(image.size)
+    assert len({width for width, _ in sizes}) == 1
+    assert sizes[0][1] < sizes[1][1] < sizes[2][1]
+
+
+def test_exact_axes_width_expands_for_decorations():
+    cfg = DatasetConfig.from_arrays("line")
+    style = {"figure": {"axes_width": 3, "margins_inches":
+                         {"left": 0.05, "right": 0.05, "bottom": 0.05, "top": 0.05}},
+             "rcParams": {"font.size": 18}}
+    with draw_figure([(cfg, {"x": [0, 6], "y": [0, 4]})], style=style,
+                     axes={"aspect": "equal", "xlabel": "X [cm]", "ylabel": "Y [cm]"}) as (fig, ax):
+        assert ax.bbox.width / fig.dpi == pytest.approx(3)
+        box = fig.get_tightbbox(fig.canvas.get_renderer())
+        assert box.x0 >= 0 and box.y0 >= 0
+        assert box.x1 <= fig.get_figwidth() and box.y1 <= fig.get_figheight()
+
+
+@pytest.mark.parametrize("keys", [{"axes_width": 0}, {"axes_width": True},
+    {"axes_width": 3, "base_width": 5}, {"axes_width": 3, "max_height": 5},
+    {"axes_width": 3, "min_height": 2}])
+def test_exact_axes_width_invalid(keys):
+    with pytest.raises(ValueError, match="figure"):
+        figure_options({"figure": keys})
+
+
+def test_exact_axes_width_yaml_export(tmp_path, monkeypatch):
+    from matplotlib.figure import Figure
+    (tmp_path / "hitmap.txt").write_text("1.5 3 0\n1.5 9 2\n4.5 3 1\n4.5 9 4\n")
+    savefig = Figure.savefig
+
+    def inspect(fig, *args, **kwargs):
+        assert fig.axes[0].bbox.width / fig.dpi == pytest.approx(3)
+        assert kwargs["bbox_inches"].bounds == pytest.approx(fig.bbox_inches.bounds)
+        return savefig(fig, *args, **kwargs)
+
+    monkeypatch.setattr(Figure, "savefig", inspect)
+    project = {"data": tmp_path, "output": tmp_path / "out",
+               "style": {"figure": {"figsize": [6.4, 4]}, "export": {"bbox_inches": "tight"}}}
+    figure = {"type": "histogram_2d", "output": "hitmap.png",
+              "axes": {"aspect": "equal"},
+              "style": {"figure": {"axes_width": 3}},
+              "parameters": {"norm": "log", "cmap": "inferno"},
+              "datasets": [{"source": {"file": "hitmap.txt", "format": "ascii"}}]}
+    assert render(figure, project).is_file()

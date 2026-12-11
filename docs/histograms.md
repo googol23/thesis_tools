@@ -90,31 +90,30 @@ are resolved relative to the project's data root (absolute paths also work).
 
 ## Sensor hitmaps with equal spatial scale
 
-For pre-binned 2D hitmaps of different sensor heights, preserve the
-physical X/Y scale and automatically resize the figure using:
+For pre-binned 2D hitmaps of different sensor heights, specify the same
+physical axes width and X limits in each figure. The Y limits determine
+the data rectangle height:
 
 ```yaml
 axes:
   xlabel: X [cm]
   ylabel: Y [cm]
   aspect: equal
+  xlim: [-3.1, 3.1]
 style:
   figure:
-    autosize_from_data_aspect: true
-    base_width: 5.0
-    margins_inches: {left: 0.8, right: 0.65, bottom: 0.7, top: 0.3}
-    colorbar_width: 0.15
-  export:
-    bbox_inches: null
+    axes_width: 3.0
 parameters:
   norm: log
   cmap: inferno
 ```
 
-No histogram rebinning or normalization of bin contents is performed;
-the logarithmic color normalization masks nonpositive bins. See
-[automatic figure sizing](plotting-api.md#equal-data-unit-aspect-and-automatic-figure-sizing)
-for optional height limits, layout requirements and export considerations.
+axes_width is in inches, excluding margins and colorbars. No manual
+margin or export overrides are required. No histogram rebinning or
+normalization of bin contents is performed; logarithmic color
+normalization masks nonpositive bins. See
+[physical axes width](plotting-api.md#physical-axes-width-for-thesis-figures)
+for layout requirements and LaTeX inclusion advice.
 
 ## ROOT histogram statistics
 
