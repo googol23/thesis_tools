@@ -41,3 +41,46 @@ source for future renders; retain originals independently if needed.
 
 Inspect Git status and diffs in the thesis clone, compile the thesis, and
 commit/push separately when satisfied.
+
+
+## Replace originals and synchronize LaTeX
+
+The opt-in replacement workflow extends the reviewed plan, rather than
+changing the existing copy-only command:
+
+```bash
+thesis-tools --config integration/project.yaml publish --replace-originals > publish_plan.json
+jq '.counts, .archives, .tex_changes, .registry_changes, .unresolved' publish_plan.json
+thesis-tools --config integration/project.yaml publish --plan publish_plan.json --apply
+```
+
+The plan verifies generated artifacts and declared inputs exactly as the
+copy-only workflow does. It skips unclassified, invalid, missing and stale
+entries. A changed one-to-one figure archives its original in
+images/gallery (collision-safe flat names), copies the generated output,
+and rewrites literal includegraphics arguments in active and inactive TeX
+files if the name differs. Same-name replacements archive before copying.
+The registry's original_image becomes the archived path; its output
+remains the live thesis path (an implicit output is made explicit).
+Comments, scientific settings and IDs are preserved. Re-render after
+publication to refresh manifests against the relocated original paths.
+Archived sources are not archived again on subsequent publications.
+
+For multiple figures sharing an original, the verified parts can be
+staged under their output names. The combined original and its registry
+references are retained until every part is verified and referenced and
+no TeX file references the combined original. Edit the subfigure layout
+manually; the tool never guesses one-to-many replacements. A subsequent
+plan can archive the combined image once these conditions hold.
+Unreferenced new outputs can be staged without inserting TeX references.
+Existing alternate destinations with differing bytes are rejected until
+ownership is resolved. Unconfigured definitions and their image paths
+are protected; collisions and unresolved references require review.
+A static image with an unsupported format conversion remains invalid.
+
+The apply phase rechecks the reviewed plan and all artifact fingerprints,
+archives originals without overwriting, edits files atomically, and
+verifies expected reference resolution. In-process failures roll back
+images, TeX and registry edits. This is not a crash-proof filesystem
+transaction; use a clean, backed-up thesis clone and keep the registry
+under backup/version control. No Git staging, commit or push is performed.

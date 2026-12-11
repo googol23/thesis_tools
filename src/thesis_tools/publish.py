@@ -38,7 +38,7 @@ def _json_value(value):
     return json.loads(json.dumps(value, allow_nan=False))
 
 
-def _plan(project, ids, include_unreferenced):
+def _plan(project, ids, include_unreferenced, *, replacement=False):
     root = Path(project["root"]).resolve()
     generated = Path(project["output"]).resolve()
     if generated == root or generated.is_relative_to(root) or root.is_relative_to(generated):
@@ -75,11 +75,12 @@ def _plan(project, ids, include_unreferenced):
             skip("invalid", "unsupported figure type")
             continue
         try:
-            if not isinstance(name, str) or not isinstance(original, str):
+            if not isinstance(name, str) or (not isinstance(original, str) and not (replacement and original is None)):
                 raise ValueError("figure requires original_image and an output path")
             source = _safe_path(generated, name)
             destination = _safe_path(root, name)
-            _safe_path(root, original)
+            if original is not None:
+                _safe_path(root, original)
             if name != str(Path(name)) or destination.suffix.lower() not in EXTENSIONS:
                 raise ValueError("noncanonical or unsupported output path")
             if not any(destination.is_relative_to(d) and destination != d for d in dirs):
@@ -98,7 +99,7 @@ def _plan(project, ids, include_unreferenced):
                 {"tex": t, "line": l, "reference": r} for t, l, r in sorted(references.get(name, set()))]
             row["original_references"] = [
                 {"tex": t, "line": l, "reference": r} for t, l, r in sorted(references.get(original, set()))]
-            if not row["references"] and not (include_unreferenced and row["original_references"]):
+            if not row["references"] and not (include_unreferenced and (row["original_references"] or replacement)):
                 skip("deferred", "output not referenced; review split or alternate output manually")
                 continue
             if row["split"] and name == original:
@@ -133,7 +134,7 @@ def _plan(project, ids, include_unreferenced):
                 continue
             if old_digest == digest:
                 skip("unchanged", "destination already contains verified output bytes")
-            elif old_digest is not None and not row["references"] and name != original:
+            elif old_digest is not None and not row["references"] and name != original and not replacement:
                 skip("invalid", "refusing to overwrite an unrelated unreferenced destination")
             else:
                 row.update(status="ready", action="replace" if old_digest is not None else "create")

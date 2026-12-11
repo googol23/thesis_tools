@@ -106,3 +106,110 @@ def test_duplicate_outputs_and_unsafe_path(tmp_path):
     p["figures"].pop("b")
     p["figures"]["a"]["output"] = "../outside.png"
     assert publish(p)["counts"] == {"invalid": 1}
+
+
+def replacement_fixture(tmp_path):
+    import yaml
+    p = fixture(tmp_path)
+    path = tmp_path / "figures.yaml"
+    p["figures_path"] = path
+    path.write_text("# preserve comment\n" + yaml.safe_dump(
+        {"schema_version": 1, "figures": p["figures"]}, sort_keys=False))
+    return p
+
+
+def save_registry(p):
+    import yaml
+    p["figures_path"].write_text("# preserve comment\n" + yaml.safe_dump(
+        {"schema_version": 1, "figures": p["figures"]}, sort_keys=False))
+
+
+@pytest.mark.parametrize("renamed", [False, True])
+def test_replace_originals_and_registry(tmp_path, renamed):
+    import yaml
+    from thesis_tools.publish_replace import publish_replacements
+    p = replacement_fixture(tmp_path)
+    root = p["root"]
+    a = p["figures"]["a"]
+    if renamed:
+        a["output"] = "images/renamed.pdf"
+        save_registry(p)
+        rendered(p, a)
+    tex = root / "main.tex"
+    tex.write_text("% \\includegraphics{images/a.png}\n" + tex.read_text())
+    plan = publish_replacements(p)
+    assert plan["counts"] == {"ready": 1}
+    assert len(plan["archives"]) == 1
+    assert (root / "images/a.png").read_bytes() == b"old"
+    result = publish_replacements(p, reviewed_plan=plan, apply=True)
+    assert result["archived_count"] == 1
+    assert (root / "images/gallery/a.png").read_bytes() == b"old"
+    assert (root / a["output"]).read_bytes() == b"new"
+    assert tex.read_text() == "% \\includegraphics{images/a.png}\n" + r"\includegraphics{" + a["output"] + "}\n"
+    if renamed:
+        assert not (root / "images/a.png").exists()
+    assert p["figures_path"].read_text().startswith("# preserve comment")
+    p["figures"] = yaml.safe_load(p["figures_path"].read_text())["figures"]
+    assert p["figures"]["a"]["original_image"] == "images/gallery/a.png"
+    assert p["figures"]["a"]["output"] == a["output"]
+    rendered(p, p["figures"]["a"])
+    assert publish_replacements(p)["counts"] == {"unchanged": 1}
+
+
+def test_replace_split_staging_then_archive(tmp_path):
+    from thesis_tools.publish_replace import publish_replacements
+    p = replacement_fixture(tmp_path)
+    a = p["figures"]["a"]
+    a["output"] = "images/part_a.png"
+    b = {**a, "output": "images/part_b.png"}
+    p["figures"]["b"] = b
+    save_registry(p)
+    rendered(p, a)
+    rendered(p, b)
+    plan = publish_replacements(p)
+    assert not plan["archives"] and not plan["tex_changes"]
+    publish_replacements(p, reviewed_plan=plan, apply=True)
+    assert (p["root"] / "images/a.png").read_bytes() == b"old"
+    tex = p["root"] / "main.tex"
+    tex.write_text(r"\includegraphics{images/part_a.png}" + "\n" +
+                   r"\includegraphics{images/part_b.png}" + "\n")
+    plan = publish_replacements(p)
+    assert len(plan["archives"]) == 1
+    publish_replacements(p, reviewed_plan=plan, apply=True)
+    assert not (p["root"] / "images/a.png").exists()
+    assert (p["root"] / "images/gallery/a.png").read_bytes() == b"old"
+
+
+def test_replace_protects_unconfigured_original(tmp_path):
+    from thesis_tools.publish_replace import publish_replacements
+    p = replacement_fixture(tmp_path)
+    p["figures"]["unknown"] = {"type": "unclassified", "original_image": "images/a.png"}
+    save_registry(p)
+    plan = publish_replacements(p)
+    assert plan["counts"] == {"invalid": 1, "skipped": 1}
+    assert not plan["archives"]
+    assert (p["root"] / "images/a.png").read_bytes() == b"old"
+
+
+def test_replace_rollback_on_reference_change(tmp_path, monkeypatch):
+    from thesis_tools import publish_replace as module
+    p = replacement_fixture(tmp_path)
+    a = p["figures"]["a"]
+    a["output"] = "images/renamed.png"
+    save_registry(p)
+    rendered(p, a)
+    plan = module.publish_replacements(p)
+    before = p["figures_path"].read_bytes()
+    real = module._scan
+    def fail(project):
+        result = real(project)
+        if (p["root"] / "images/renamed.png").exists():
+            raise ValueError("reference verification failure")
+        return result
+    monkeypatch.setattr(module, "_scan", fail)
+    with pytest.raises(ValueError, match="reference verification failure"):
+        module.publish_replacements(p, reviewed_plan=plan, apply=True)
+    assert (p["root"] / "images/a.png").read_bytes() == b"old"
+    assert not (p["root"] / "images/renamed.png").exists()
+    assert p["figures_path"].read_bytes() == before
+    assert (p["root"] / "main.tex").read_text() == r"\includegraphics{images/a.png}" + "\n"

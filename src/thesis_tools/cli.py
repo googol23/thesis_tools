@@ -40,6 +40,7 @@ def main():
     publication = sub.add_parser("publish", help="Publish verified generated figures to the local thesis clone")
     publication.add_argument("--id", action="append", help="Select figure ID; repeat to select multiple")
     publication.add_argument("--include-unreferenced", action="store_true", help="Include alternate/split outputs of referenced originals")
+    publication.add_argument("--replace-originals", action="store_true", help="Plan verified publication, archive originals and update literal TeX references")
     publication.add_argument("--plan", help="Reviewed JSON publish plan")
     publication.add_argument("--apply", action="store_true")
     publication.add_argument("--allow-unresolved", action="store_true")
@@ -67,12 +68,17 @@ def main():
         parser.error(str(exc))
     if args.command == "publish":
         try:
-            if args.apply and (args.id or args.include_unreferenced):
+            if args.apply and (args.id or args.include_unreferenced or args.replace_originals):
                 raise ValueError("Select publish options during planning, not applying")
             reviewed = json.loads(Path(args.plan).read_text(encoding="utf-8")) if args.plan else None
-            result = publish(project, ids=args.id, include_unreferenced=args.include_unreferenced,
-                             reviewed_plan=reviewed, apply=args.apply,
-                             allow_unresolved=args.allow_unresolved)
+            if args.replace_originals or (args.apply and isinstance(reviewed, dict) and reviewed.get("mode") == "replace-originals"):
+                from .publish_replace import publish_replacements
+                result = publish_replacements(project, ids=args.id, reviewed_plan=reviewed,
+                                              apply=args.apply, allow_unresolved=args.allow_unresolved)
+            else:
+                result = publish(project, ids=args.id, include_unreferenced=args.include_unreferenced,
+                                 reviewed_plan=reviewed, apply=args.apply,
+                                 allow_unresolved=args.allow_unresolved)
         except (ValueError, OSError, KeyError, TypeError, RuntimeError) as exc:
             parser.error(str(exc))
         print(json.dumps(result, indent=2))

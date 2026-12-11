@@ -72,11 +72,20 @@ def classify(figure, project):
         return "invalid-config"
     return "configured"
 
+def _figure_images(figure):
+    """Include the live output of a definition with an archived original."""
+    original = figure.get("original_image")
+    images = [original] if original else []
+    output = figure.get("output")
+    if output and (not original or Path(original).is_relative_to("images/gallery")) and output not in images:
+        images.append(output)
+    return images
+
+
 def reconcile(inventory, project):
     configured = {}
     for key, figure in project["figures"].items():
-        image = figure.get("original_image")
-        if image:
+        for image in _figure_images(figure):
             configured.setdefault(image, []).append(key)
     recovery = {"unconfigured", "missing-data", "extraction-required"}
     for entry in inventory["images"]:
@@ -99,7 +108,7 @@ def reconcile(inventory, project):
 
 def discover(inventory, figures):
     result = dict(figures)
-    known = {f.get("original_image") for f in figures.values()}
+    known = {image for f in figures.values() for image in _figure_images(f)}
     for entry in inventory["images"]:
         image = entry["image"]
         if image in known:
@@ -144,5 +153,5 @@ def discover_used(inventory, figures):
     # Reserve existing IDs, even those not exported, to avoid reassigning them.
     result = discover({**inventory, "images": used}, figures)
     result["figures"] = {key: value for key, value in result["figures"].items()
-                         if value.get("original_image") in paths}
+                         if paths.intersection(_figure_images(value))}
     return result
