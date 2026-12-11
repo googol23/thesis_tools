@@ -123,11 +123,12 @@ def _fit_axes_width(fig, ax, sizing, ratio):
 
 
 def figure_export_options(fig, style):
-    """Preserve the complete measured canvas for exact axes-width figures."""
+    """Respect explicit cropping; default exact axes-width figures to full canvas."""
     options = dict(style.get("export", {}))
     _, sizing = figure_options(style)
-    if sizing is not None and "axes_width" in sizing:
-        # A concrete Bbox bypasses both bbox_inches: tight and rcParams defaults.
+    if sizing is not None and "axes_width" in sizing and "bbox_inches" not in options:
+        # Cropping is an export operation, not a rescaling of the data axes.
+        # Only supply a full-canvas fallback when no export bbox is configured.
         options["bbox_inches"] = fig.bbox_inches.frozen()
     return options
 

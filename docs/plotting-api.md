@@ -108,9 +108,22 @@ derived from the final axis limits and aspect. With equal aspect and
 identical X limits, all plots have the same physical data-unit scale.
 Font sizes, tick lengths and colorbar thickness are not scaled.
 The renderer reserves space for decorations and expands the surrounding
-canvas if they would otherwise be clipped. For this mode CLI export
-preserves the full canvas even when the shared export style specifies
-bbox_inches: tight; this prevents per-image cropping.
+canvas if they would otherwise be clipped. Export respects the existing
+style.export settings independently of axes sizing. Use the standard
+Matplotlib tight bounding box to remove excess surrounding whitespace:
+
+```yaml
+export:
+  bbox_inches: tight
+  pad_inches: 0.02
+```
+
+Set this once in the shared style or override it under a figure's style.
+Padding is in inches. Tight cropping changes the exported canvas extent,
+not the physical axes width, data scale or typography. If bbox_inches is
+omitted, axes_width figures export the complete measured canvas. Explicit
+bbox_inches: null retains Matplotlib's normal savefig behavior (full
+canvas with default savefig.bbox rcParams).
 
 Use the same axes_width in the shared style or individual figures.
 If placing PDFs in LaTeX, use their natural size or the same scale

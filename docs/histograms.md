@@ -109,7 +109,10 @@ parameters:
 ```
 
 axes_width is in inches, excluding margins and colorbars. No manual
-margin or export overrides are required. No histogram rebinning or
+margin overrides are required. The shared export.bbox_inches: tight
+setting trims surrounding whitespace without rescaling the axes;
+export.pad_inches controls the remaining padding in inches.
+No histogram rebinning or
 normalization of bin contents is performed; logarithmic color
 normalization masks nonpositive bins. See
 [physical axes width](plotting-api.md#physical-axes-width-for-thesis-figures)

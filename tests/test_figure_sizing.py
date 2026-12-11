@@ -172,7 +172,7 @@ def test_exact_axes_width_sensor_series(tmp_path, with_colorbar):
     from PIL import Image
     style = {"rcParams": {"font.size": 12, "axes.labelsize": 12},
              "figure": {"figsize": [6.4, 4], "axes_width": 3.0},
-             "export": {"bbox_inches": "tight", "dpi": 150}}
+             "export": {"dpi": 150}}
     if with_colorbar:
         cfg = DatasetConfig.from_arrays("histogram_2d", label="Hits",
                                          style={"norm": "log", "cmap": "inferno"})
@@ -230,7 +230,7 @@ def test_exact_axes_width_yaml_export(tmp_path, monkeypatch):
 
     def inspect(fig, *args, **kwargs):
         assert fig.axes[0].bbox.width / fig.dpi == pytest.approx(3)
-        assert kwargs["bbox_inches"].bounds == pytest.approx(fig.bbox_inches.bounds)
+        assert kwargs["bbox_inches"] == "tight"
         return savefig(fig, *args, **kwargs)
 
     monkeypatch.setattr(Figure, "savefig", inspect)
@@ -242,3 +242,59 @@ def test_exact_axes_width_yaml_export(tmp_path, monkeypatch):
               "parameters": {"norm": "log", "cmap": "inferno"},
               "datasets": [{"source": {"file": "hitmap.txt", "format": "ascii"}}]}
     assert render(figure, project).is_file()
+
+
+@pytest.mark.parametrize("span", [4.2, 6.2, 12.4])
+def test_exact_axes_width_tight_export_preserves_geometry(tmp_path, span):
+    from PIL import Image
+
+    style = {"rcParams": {"font.size": 12, "axes.labelsize": 12},
+             "figure": {"figsize": [6.4, 4], "axes_width": 3.0,
+                        "margins_inches": {"left": 1.0, "right": 1.0,
+                                           "bottom": 1.0, "top": 1.0}},
+             "export": {"bbox_inches": "tight", "pad_inches": 0.02, "dpi": 450}}
+    cfg = DatasetConfig.from_arrays("histogram_2d",
+                                    style={"norm": "log", "cmap": "inferno"})
+    data = {"xedges": [-3, 0, 3], "yedges": [-6, 0, 6],
+            "values": [[0, 1], [2, 20]]}
+    axes = {"aspect": "equal", "xlim": [-3.1, 3.1], "ylim": [-span/2, span/2],
+            "xlabel": "X [cm]", "ylabel": "Y [cm]"}
+    with draw_figure([(cfg, data)], style=style, axes=axes) as (fig, ax):
+        bar = fig.axes[1]
+        fig.canvas.draw()
+        expected = (3.0, ax.bbox.height / fig.dpi, bar.bbox.width / fig.dpi,
+                    ax.xaxis.label.get_fontsize())
+        geometry = []
+
+        def inspect(event):
+            geometry.append((ax.bbox.width / fig.dpi, ax.bbox.height / fig.dpi,
+                             bar.bbox.width / fig.dpi, ax.xaxis.label.get_fontsize()))
+
+        fig.canvas.mpl_connect("draw_event", inspect)
+        original_size = tuple(fig.get_size_inches())
+        full = tmp_path / "full.png"
+        cropped = tmp_path / "cropped.png"
+        fallback = {"figure": style["figure"], "export": {"dpi": 450}}
+        fig.savefig(full, **figure_export_options(fig, fallback))
+        assert figure_export_options(fig, style) == style["export"]
+        fig.savefig(cropped, **figure_export_options(fig, style))
+        with Image.open(full) as full_image, Image.open(cropped) as cropped_image:
+            assert cropped_image.width < full_image.width
+            assert cropped_image.height < full_image.height
+        assert geometry
+        for measured in geometry:
+            assert measured == pytest.approx(expected)
+        assert tuple(fig.get_size_inches()) == pytest.approx(original_size)
+        assert ax.get_xlim() == (-3.1, 3.1)
+        assert ax.get_ylim() == (-span/2, span/2)
+
+
+def test_exact_axes_width_respects_explicit_null_export():
+    style = {"figure": {"axes_width": 3}, "export": {"bbox_inches": None}}
+    fig, ax = plt.subplots()
+    try:
+        assert figure_export_options(fig, style) == {"bbox_inches": None}
+        assert figure_export_options(fig, {"figure": style["figure"]})[
+            "bbox_inches"].bounds == pytest.approx(fig.bbox_inches.bounds)
+    finally:
+        plt.close(fig)
