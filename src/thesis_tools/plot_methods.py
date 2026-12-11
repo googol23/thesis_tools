@@ -46,12 +46,16 @@ def resolve_histogram_label(config, data, metadata):
     stats = (histogram_statistics(data)
              if (config.statistics or config.fit is not None)
              and not (config.fit is not None and missing_moments) else {})
+    if stats:
+        # ROOT's RMS convention is the centered population width, not
+        # sqrt(mean(x**2)). Keep the existing sample sigma for raw events.
+        stats.update(raw_mean=stats["mean"], raw_sigma=stats["sigma"],
+                     raw_rms=stats["sigma"] if "edges" in data
+                     else float(np.std(data["x"], ddof=0)))
     result = None
     if config.fit is not None:
         from .fitting import fit_histogram, FitError
         import warnings
-        if stats:
-            stats.update(raw_mean=stats["mean"], raw_sigma=stats["sigma"])
         try:
             result = fit_histogram(data, config.fit, config.options)
         except FitError as exc:
@@ -89,9 +93,17 @@ def resolve_histogram_label(config, data, metadata):
     if result is not None and config.fit["draw"]:
         draw_options = dict(config.fit)
         legend = config.fit["legend"]
-        draw_options["legend_label"] = (legend["label"].format(label=config.label or config.id,
-                                                              id=config.id)
-                                        if legend["show"] else "_nolegend_")
+        if legend["show"]:
+            # Use only actual calculated statistics, not extractor fields
+            # that could accidentally masquerade as fit results.
+            fit_fields = {**stats, "label": config.label or config.id, "id": config.id}
+            try:
+                draw_options["legend_label"] = legend["label"].format_map(fit_fields)
+            except (KeyError, ValueError, TypeError) as exc:
+                raise ValueError(f"{config.id}: invalid or missing fit legend metadata: {exc}") from exc
+            stats["fit_legend_label"] = draw_options["legend_label"]
+        else:
+            draw_options["legend_label"] = "_nolegend_"
     return replace(resolved, statistics=False, label_template=None, fit=None,
                    fit_result=result, fit_draw_options=draw_options), stats
 

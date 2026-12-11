@@ -79,9 +79,14 @@ def validate_fit_config(config):
     if not isinstance(show, bool) or not isinstance(label, str):
         raise ValueError("fit.legend.show must be boolean and label must be a string")
     from string import Formatter
+    fields = {"label", "id", "fit_mean", "fit_sigma", "fit_amplitude",
+              "fit_entries", "fit_bins", "fit_success", "fit_model",
+              "fit_input", "fit_method", "fit_bin_min", "fit_bin_max",
+              "fit_bin_width", "fit_histogram_entries", "raw_mean",
+              "raw_sigma", "raw_rms", "entries", "bin_content_sum"}
     for _, name, spec, conversion in Formatter().parse(label):
-        if name is not None and (name not in ("label", "id") or spec or conversion):
-            raise ValueError("fit.legend.label supports only {label} and {id}")
+        if name is not None and (name not in fields or conversion or "{" in spec or "}" in spec):
+            raise ValueError(f"Unsupported fit.legend.label field or format: {name!r}")
     return {"model": model, "range": limits, "on_failure": failure,
             "draw": draw, "points": points, "style": dict(style),
             "legend": {"show": show, "label": label}}

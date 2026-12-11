@@ -110,7 +110,8 @@ statistics: true
 label_template: '{label}: μ = {mean:.0f} e, σ = {sigma:.1f} e'
 ```
 
-Fields are label (the base dataset label), id, mean, sigma and entries.
+Fields are label (the base dataset label), id, mean, sigma, entries,
+raw_mean, raw_sigma and raw_rms.
 Use Python scalar format specifications (.0f, .2f, .3g, .2e, etc.).
 Units are explicit literal text, never inferred or converted. A dataset can
 override the figure template, or set label_template: null to restore the
@@ -181,12 +182,12 @@ The fit is not a goodness-of-fit test or an uncertainty estimate for a
 non-Gaussian distribution. Fit curves can optionally be drawn as described below.
 
 With statistics enabled, mean/sigma refer to fitted parameters; raw_mean,
-raw_sigma, fit_mean, fit_sigma, fit_amplitude, fit_entries, fit_bins and
+raw_sigma, raw_rms, fit_mean, fit_sigma, fit_amplitude, fit_entries, fit_bins and
 fit_success are available in templates and provenance. entries is the full
 sample count for raw samples or stored ROOT fEntries; fit_entries is the
 sum of contents in the selected bins (possibly fractional for pre-binned
 inputs). For pre-binned data without stored ROOT moments, fitted mean/sigma
-are available but raw_mean, raw_sigma and entries are not; bin_content_sum
+are available but raw_mean, raw_sigma, raw_rms and entries are not; bin_content_sum
 records the full bin-content sum. Raw fallback requires valid raw statistics.
 The fit_input field distinguishes raw from prebinned inputs. The resolved
 fit bin interval, method, model and SciPy version are saved in provenance.
@@ -216,7 +217,10 @@ fit:
 Drawing is opt-in (draw defaults to false), preserving existing figures.
 The line inherits the actual histogram color unless fit.style.color is
 specified. A separate legend entry is opt-in; its label accepts {label}
-(the original dataset label) and {id}. The model is evaluated over the
+(the original dataset label), {id}, fit statistics and available raw
+statistics, with scalar numeric formatting. Unknown fields and nested
+formats are rejected. The resolved label is saved as fit_legend_label in
+provenance. The model is evaluated over the
 selected bin interval, with the expected count integrated over a sliding
 window of the actual bin width. At bin centers this matches the fitted
 count model exactly. For density histograms, divide by the total in-range
@@ -350,3 +354,32 @@ Axis limits, tick spacing and overlay coordinates must be expressed in
 the converted units. Extractor-provided metadata is not automatically
 converted; its fields may represent other quantities. Histogram and
 heatmap scaling are not supported by this option.
+
+
+## Separate measured and fitted legend statistics
+
+```yaml
+statistics: true
+label_template: '{label}: Mean={raw_mean:.1f}, RMS={raw_rms:.1f} °C'
+fit:
+  model: gaussian
+  draw: true
+  legend:
+    show: true
+    label: 'Gaussian fit: μ={fit_mean:.1f}, σ={fit_sigma:.1f} °C'
+```
+
+raw_rms follows the ROOT histogram convention (centered population standard
+deviation, NumPy std with ddof=0 for raw samples, stored ROOT sigma for TH1).
+It is not the uncentered root mean square sqrt(mean(x**2)). raw_sigma retains
+the existing sample standard deviation (ddof=1) for raw samples, or ROOT
+population width for TH1. Raw statistics describe the full loaded dataset,
+independent of histogram range, axis limits or fit interval. These explicit
+raw fields are also available without a fit when statistics is enabled.
+Existing mean/sigma templates still refer to fitted parameters when a fit
+succeeds; their default behavior is unchanged. Pre-binned data without
+stored moments do not acquire estimated raw statistics. Fit legend templates
+may use the actual available scalar fit fields (fit_mean, fit_sigma,
+fit_amplitude, fit_entries, fit_bins, fit_success, fit_model, fit_input,
+fit_method, fit_bin_min, fit_bin_max, fit_bin_width, fit_histogram_entries)
+and raw_mean, raw_sigma, raw_rms, entries or bin_content_sum when available.

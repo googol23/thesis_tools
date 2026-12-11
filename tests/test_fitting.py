@@ -164,3 +164,74 @@ def test_prebinned_explicit_decimal_label():
                                      fit={"model": "gaussian", "draw": True})
     with draw_figure([(cfg, binned_gaussian())]) as (_, ax):
         assert ax.patches[0].get_label() == "gain: (2420 ± 45) e/LSB"
+
+
+def test_independent_raw_and_fit_legend_labels(tmp_path, monkeypatch):
+    from matplotlib.figure import Figure
+    rng = np.random.default_rng(42)
+    x = np.r_[rng.normal(32., 2., 10000), np.full(100, 65.)]
+    np.savetxt(tmp_path / "temperature.csv", x, header="temperature_c", comments="")
+    figure = {"type": "histogram_1d", "output": "temperature.png",
+              "statistics": True, "parameters": {"bins": 100, "range": [0, 100], "histtype": "step"},
+              "label_template": "{label}: Mean={raw_mean:.1f}, RMS={raw_rms:.1f} °C",
+              "fit": {"model": "gaussian", "range": [20, 45], "draw": True,
+                      "legend": {"show": True, "label": "Gaussian: μ={fit_mean:.1f}, σ={fit_sigma:.1f} °C"}},
+              "datasets": [{"label": "Temperature", "source": {"format": "csv",
+                           "file": "temperature.csv", "columns": {"x": "temperature_c"}}}]}
+    original = Figure.savefig
+    labels = []
+    def inspect(fig, *args, **kwargs):
+        labels.extend(text.get_text() for text in fig.axes[0].get_legend().get_texts())
+        return original(fig, *args, **kwargs)
+    monkeypatch.setattr(Figure, "savefig", inspect)
+    output = render(figure, {"data": tmp_path, "output": tmp_path / "out", "style": {}})
+    record = json.loads(output.with_name(output.name + ".json").read_text())
+    stats = record["extraction_metadata"]["datasets"][0]["values"]
+    assert stats["raw_mean"] == pytest.approx(x.mean())
+    assert stats["raw_rms"] == pytest.approx(x.std(ddof=0))
+    assert stats["raw_sigma"] == pytest.approx(x.std(ddof=1))
+    assert stats["fit_mean"] == pytest.approx(32., abs=.1)
+    assert stats["fit_sigma"] == pytest.approx(2., abs=.1)
+    assert labels == [f"Temperature: Mean={x.mean():.1f}, RMS={x.std():.1f} °C",
+                      f"Gaussian: μ={stats['fit_mean']:.1f}, σ={stats['fit_sigma']:.1f} °C"]
+    assert stats["fit_legend_label"] == labels[1]
+
+
+def test_raw_rms_without_fit():
+    cfg = DatasetConfig.from_arrays("histogram_1d", statistics=True,
+                                     label_template="{raw_mean:.1f}, {raw_rms:.1f}")
+    resolved, stats = resolve_histogram_label(cfg, {"x": np.array([1., 3.])}, {})
+    assert resolved.label == "2.0, 1.0"
+    assert stats["raw_sigma"] == pytest.approx(np.sqrt(2))
+
+
+def test_root_rms_and_fit_legend():
+    data = {**binned_gaussian(), "root_mean": 2400., "root_sigma": 50., "root_entries": 512.}
+    cfg = DatasetConfig.from_arrays("histogram_1d", label="gain", statistics=True,
+                                     label_template="{raw_mean:.0f} ± {raw_rms:.0f}",
+                                     fit={"model": "gaussian", "draw": True, "legend": {
+                                         "show": True, "label": "Fit: {fit_mean:.0f} ± {fit_sigma:.0f}"}})
+    resolved, stats = resolve_histogram_label(cfg, data, {})
+    assert stats["raw_rms"] == 50.
+    assert resolved.label == "2400 ± 50"
+    assert resolved.fit_draw_options["legend_label"] == "Fit: 2420 ± 45"
+
+
+@pytest.mark.parametrize("label", ["{unknown}", "{fit_mean.real}", "{fit_mean!r}", "{fit_mean:{id}}"])
+def test_invalid_fit_legend_fields(label):
+    with pytest.raises(ValueError, match="fit.legend.label"):
+        validate_fit_config({"model": "gaussian", "legend": {"label": label}})
+
+
+def test_missing_raw_fit_legend_fields():
+    cfg = DatasetConfig.from_arrays("histogram_1d", id="gain", fit={"model": "gaussian",
+        "draw": True, "legend": {"show": True, "label": "{raw_rms:.2f}"}})
+    with pytest.raises(ValueError, match="missing fit legend metadata"):
+        resolve_histogram_label(cfg, binned_gaussian(), {})
+
+
+def test_default_fit_legend_unchanged():
+    cfg = DatasetConfig.from_arrays("histogram_1d", label="gain", fit={"model": "gaussian",
+        "draw": True, "legend": {"show": True}})
+    resolved, stats = resolve_histogram_label(cfg, binned_gaussian(), {})
+    assert resolved.fit_draw_options["legend_label"] == "gain fit"
