@@ -246,8 +246,12 @@ ROOT/Uproot versions. Without canvas, the existing Uproot path is unchanged.
 
 Install the root extra and initialize a compatible CERN ROOT environment
 so both `import ROOT` and `import uproot` work in the same interpreter.
-Direct TH1/TH2 and TF1 primitives are exported; nested pads, graphs and duplicate
-primitive names are not supported. The original file is never modified.
+TH1/TH2 and TF1 primitives are exported from the canvas and recursively from
+all nested TPad objects. Use the histogram name as source.object, without a
+pad prefix; source.canvas remains the stored TCanvas key. Names must be unique
+across the entire canvas, including all pads. Duplicate supported primitive
+names raise an error instead of silently selecting one. Graphs are not
+supported. The original file is never modified.
 
 ```yaml
 source_defaults:
@@ -265,6 +269,20 @@ The optional boolean drop_zero_bins removes exactly zero-valued regular TH1
 bins from scatter/line data only, preserving the original x coordinates.
 It defaults to false. It is not appropriate when zeros are real measurements.
 All-zero selections raise an error; omit empty datasets.
+
+For a 2D histogram named ht0 inside a pad of canvas can2:
+
+```yaml
+type: histogram_2d
+source_defaults:
+  format: root
+  file: original.root
+  canvas: can2
+datasets:
+  - id: T0
+    source:
+      object: ht0
+```
 
 To keep a standalone export for inspection instead of the temporary one:
 

@@ -20,8 +20,17 @@ def constant_function_metadata(obj):
             "parameters": [value]}
 
 
+def iter_primitives(pad):
+    """Yield non-pad primitives in depth-first drawing order."""
+    for obj in pad.GetListOfPrimitives():
+        if obj.InheritsFrom("TPad"):
+            yield from iter_primitives(obj)
+        else:
+            yield obj
+
+
 def export_canvas(path, canvas_name, output):
-    """Write direct TH1/TH2/TF1 primitives to a new ROOT file, preserving their names."""
+    """Write TH1/TH2/TF1 primitives from a canvas and its pads, preserving names."""
     if not isinstance(canvas_name, str) or not canvas_name.strip():
         raise ValueError("ROOT source.canvas must be a nonempty string")
     path, output = Path(path).resolve(), Path(output).resolve()
@@ -47,7 +56,7 @@ def export_canvas(path, canvas_name, output):
             raise ValueError(f"ROOT canvas not found: {canvas_name}")
         objects = {}
         functions = {}
-        for obj in canvas.GetListOfPrimitives():
+        for obj in iter_primitives(canvas):
             if obj.ClassName() not in SUPPORTED and obj.ClassName() != "TF1":
                 continue
             name = str(obj.GetName())
@@ -59,7 +68,7 @@ def export_canvas(path, canvas_name, output):
             if obj.ClassName() == "TF1":
                 functions[name] = constant_function_metadata(obj)
         if not objects:
-            raise ValueError(f"No supported direct TH1/TH2/TF1 primitives in canvas: {canvas_name}")
+            raise ValueError(f"No supported TH1/TH2/TF1 primitives in canvas or nested pads: {canvas_name}")
         destination = ROOT.TFile.Open(str(output), "CREATE")
         if not destination or destination.IsZombie():
             raise OSError(f"Cannot create ROOT export: {output}")
@@ -103,7 +112,7 @@ def load_canvas_histograms(path, canvas_name):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Export direct TH1/TH2/TF1 primitives from a stored ROOT canvas")
+    parser = argparse.ArgumentParser(description="Export TH1/TH2/TF1 primitives from a stored ROOT canvas and nested pads")
     parser.add_argument("file")
     parser.add_argument("--canvas", required=True)
     parser.add_argument("--output", required=True)

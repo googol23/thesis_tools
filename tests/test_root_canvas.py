@@ -137,3 +137,99 @@ def test_real_canvas_tf1(tmp_path):
                              "object": name}, tmp_path, kind="line", context=ctx)
         np.testing.assert_array_equal(data["x"], domain)
         np.testing.assert_array_equal(data["y"], [value, value])
+
+
+def test_iter_primitives_recursive():
+    from thesis_tools.root_canvas import iter_primitives
+
+    class Primitive:
+        def InheritsFrom(self, name):
+            return False
+
+    class Pad:
+        def __init__(self, *children):
+            self.children = children
+
+        def InheritsFrom(self, name):
+            return name == "TPad"
+
+        def GetListOfPrimitives(self):
+            return self.children
+
+    direct, frame, ht0, hb0 = [Primitive() for _ in range(4)]
+    canvas = Pad(direct, Pad(frame, ht0), Pad(), Pad(Pad(hb0)))
+    assert list(iter_primitives(canvas)) == [direct, frame, ht0, hb0]
+
+
+def test_nested_canvas_th2_roundtrip(tmp_path):
+    ROOT = pytest.importorskip("ROOT")
+    uproot = pytest.importorskip("uproot")
+    ROOT.gROOT.SetBatch(True)
+    path = tmp_path / "nested.root"
+    f = ROOT.TFile.Open(str(path), "RECREATE")
+    c = ROOT.TCanvas("can2", "", 600, 400)
+    c.Divide(3, 2)
+    names = ["ht0", "ht1", "ht2", "hb0", "hb1", "hb2"]
+    histograms = []
+    for i, name in enumerate(names):
+        pad = c.cd(i + 1)
+        if i == 5:
+            pad.Divide(1, 1)
+            pad.cd(1)
+        h = ROOT.TH2F(name, "", 120, -3., 3., 240, -6., 6.)
+        h.SetDirectory(0)
+        h.SetBinContent(2, 3, i + 1)
+        h.SetBinContent(120, 240, 2 * (i + 1))
+        h.SetBinContent(0, 3, 100.)  # excluded from regular bins
+        h.Draw("COLZ")
+        histograms.append(h)  # keep drawn objects alive until serialization
+    f.cd()
+    c.Write()
+    c.Close()
+    f.Close()
+
+    output = tmp_path / "export.root"
+    original = path.read_bytes()
+    info = export_canvas(path, "can2", output)
+    assert info["objects"] == names
+    with uproot.open(output) as raw:
+        for i, name in enumerate(names):
+            values, xedges, yedges = raw[name].to_numpy(flow=False)
+            expected = np.zeros((120, 240))
+            expected[1, 2] = i + 1
+            expected[-1, -1] = 2 * (i + 1)
+            np.testing.assert_array_equal(values, expected)
+            np.testing.assert_allclose(xedges, np.linspace(-3., 3., 121))
+            np.testing.assert_allclose(yedges, np.linspace(-6., 6., 241))
+
+    data = load_dataset({"file": path.name, "canvas": "can2", "object": "ht0"},
+                        tmp_path, kind="histogram_2d")
+    assert data["values"].shape == (120, 240)
+    assert data["values"][1, 2] == 1
+    assert data["values"].sum() == 3
+    assert path.read_bytes() == original
+
+
+def test_nested_canvas_duplicate_names(tmp_path):
+    ROOT = pytest.importorskip("ROOT")
+    ROOT.gROOT.SetBatch(True)
+    path = tmp_path / "duplicates.root"
+    f = ROOT.TFile.Open(str(path), "RECREATE")
+    c = ROOT.TCanvas("c_duplicates", "", 400, 200)
+    c.Divide(2, 1)
+    histograms = []
+    for i in range(2):
+        c.cd(i + 1)
+        h = ROOT.TH2F("duplicate", "", 2, 0., 2., 2, 0., 2.)
+        h.SetDirectory(0)
+        h.Draw("COLZ")
+        histograms.append(h)
+    f.cd()
+    c.Write()
+    c.Close()
+    f.Close()
+
+    output = tmp_path / "export.root"
+    with pytest.raises(ValueError, match="Duplicate primitive name in canvas: duplicate"):
+        export_canvas(path, "c_duplicates", output)
+    assert not output.exists()
