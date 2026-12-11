@@ -301,7 +301,8 @@ def draw_multipanel(config, panels, *, style=None):
     resolved = []
     for panel, pairs in panels:
         loaded = prepare_datasets(pairs, merge(style, panel.style),
-                                  shared_histogram_bins=panel.shared_histogram_bins)
+                                  shared_histogram_bins=panel.shared_histogram_bins,
+                                  axes=panel.axes)
         resolved.append((panel, [(resolve_dataset(cfg, data)[0], data) for cfg, data in loaded]))
     with draw_multipanel_prepared(config, resolved, style=style) as result:
         yield result

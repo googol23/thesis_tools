@@ -26,16 +26,21 @@ def _color(value):
 
 def resolve_palette(style):
     spec = style.get("palette", {})
-    if not isinstance(spec, dict) or set(spec) - {"semantic", "cycle"}:
-        raise ValueError("palette must contain semantic and/or cycle")
+    if not isinstance(spec, dict) or set(spec) - {"semantic", "cycle", "assignment"}:
+        raise ValueError("palette supports semantic, cycle and assignment")
+    assignment = spec.get("assignment", "cycle")
+    if assignment not in ("cycle", "proximity"):
+        raise ValueError("palette.assignment must be cycle or proximity")
     semantic = spec.get("semantic", {})
     cycle = spec.get("cycle", [])
     if not isinstance(semantic, dict) or any(not isinstance(k, str) or not k.strip() for k in semantic):
         raise ValueError("palette.semantic must map nonempty roles to colors")
     if not isinstance(cycle, list):
         raise ValueError("palette.cycle must be a list of colors")
+    if assignment == "proximity" and not cycle:
+        raise ValueError("palette.assignment: proximity requires a nonempty palette.cycle")
     return {"semantic": {k: _color(v) for k, v in semantic.items()},
-            "cycle": [_color(v) for v in cycle]}
+            "cycle": [_color(v) for v in cycle], "assignment": assignment}
 
 
 def _apply_color(cfg, color, source):
@@ -79,6 +84,54 @@ def assign_colors(configs, palette):
             index += 1
         result.append(cfg)
     return result
+
+
+def assign_proximity_colors(pairs, palette, axes=None):
+    """Reassign automatic curve colors only; fixed colors remain constraints."""
+    from .proximity import optimize_colors
+
+    pairs = list(pairs)
+    indices = [i for i, (cfg, _) in enumerate(pairs)
+               if cfg.kind in ("line", "errorbar")]
+    if not indices:
+        return pairs
+    # Matplotlib's Cn references are relative to the configured palette.
+    def rgba(value):
+        if isinstance(value, str) and value.startswith("C") and value[1:].isdigit():
+            value = palette["cycle"][int(value[1:]) % len(palette["cycle"])]
+        try:
+            return to_rgba(value)
+        except (ValueError, TypeError):
+            return None
+
+    curves, fixed, auto, baseline, selected = [], {}, [], [], []
+    for i in indices:
+        cfg, data = pairs[i]
+        value = cfg.options.get("color", cfg.options.get("c"))
+        color = rgba(value) if value is not None else None
+        if color is None or color[3] == 0:
+            continue
+        j = len(curves)
+        curves.append(data)
+        selected.append(i)
+        if cfg.color_source == "cycle":
+            auto.append(j)
+            baseline.append(color)
+        else:
+            fixed[j] = color
+    if not auto:
+        return pairs
+    colors = list(dict.fromkeys(to_rgba(c) for c in palette["cycle"]))
+    assigned = optimize_colors(curves, colors, auto, fixed, baseline, axes or {})
+    if assigned is None:
+        return pairs
+    for j, k in zip(auto, assigned):
+        i = selected[j]
+        cfg, data = pairs[i]
+        # Keep the original configured color spelling in provenance.
+        color = next(c for c in palette["cycle"] if to_rgba(c) == colors[k])
+        pairs[i] = (_apply_color(cfg, color, "proximity"), data)
+    return pairs
 
 
 def palette_rcparams(style, palette):

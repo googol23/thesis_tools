@@ -9,21 +9,25 @@ from .axes import configure_axes
 from .figure_sizing import figure_options, autosize_figure
 from .config import merge
 from .overlays import draw_overlays, validate_overlays
-from .palette import assign_colors, palette_rcparams, resolve_palette, color_metadata
+from .palette import (assign_colors, assign_proximity_colors, palette_rcparams,
+                      resolve_palette, color_metadata)
 from .plot_methods import draw_dataset, resolve_histogram_label
 from .validation import validate_dataset
 
 
-def prepare_datasets(datasets, style, *, shared_histogram_bins=False):
+def prepare_datasets(datasets, style, *, shared_histogram_bins=False, axes=None):
     """Validate (DatasetConfig, data) pairs, assign colors and share raw bins.
 
     Return new pairs; never modify caller arrays or configuration mappings.
     Data arrays are read-only by convention, not copied unnecessarily.
     """
     pairs = list(datasets)
-    configs = assign_colors([cfg for cfg, _ in pairs], resolve_palette(style))
+    palette = resolve_palette(style)
+    configs = assign_colors([cfg for cfg, _ in pairs], palette)
     loaded = [(cfg, validate_dataset(cfg.kind, data))
               for cfg, (_, data) in zip(configs, pairs)]
+    if palette["assignment"] == "proximity":
+        loaded = assign_proximity_colors(loaded, palette, axes)
     if shared_histogram_bins:
         if not loaded or any(cfg.kind != "histogram_1d" or "edges" in data for cfg, data in loaded):
             raise ValueError("shared_histogram_bins requires raw 1D histogram datasets")
@@ -104,7 +108,8 @@ def draw_figure(datasets, *, style=None, axes=None, legend=None, overlays=None,
     extraction, provenance files or global backend changes are performed.
     """
     style = deepcopy(style or {})
-    loaded = prepare_datasets(datasets, style, shared_histogram_bins=shared_histogram_bins)
+    loaded = prepare_datasets(datasets, style, shared_histogram_bins=shared_histogram_bins,
+                              axes=axes)
     fields = [{} for _ in loaded] if metadata is None else list(metadata)
     if len(fields) != len(loaded):
         raise ValueError("metadata must contain one mapping per dataset")

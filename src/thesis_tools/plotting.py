@@ -37,7 +37,8 @@ def render_multipanel(figure, project, *, overwrite=False, dry_run=False):
                                 project=project, context=context)
             loaded.append((cfg, data))
             index += 1
-        loaded = prepare_datasets(loaded, panel.style, shared_histogram_bins=panel.shared_histogram_bins)
+        loaded = prepare_datasets(loaded, panel.style, shared_histogram_bins=panel.shared_histogram_bins,
+                                  axes=panel.axes)
         pairs = []
         for offset, (cfg, data) in enumerate(loaded):
             context.select_dataset(first + offset)
@@ -96,7 +97,8 @@ def render(figure, project, *, overwrite=False, dry_run=False):
         data = load_dataset(cfg.source, project["data"], kind=cfg.kind,
                             project=project, context=context)
         loaded.append((cfg, data))
-    loaded = prepare_datasets(loaded, style, shared_histogram_bins=figure.get("shared_histogram_bins", False))
+    loaded = prepare_datasets(loaded, style, shared_histogram_bins=figure.get("shared_histogram_bins", False),
+                              axes=figure.get("axes", {}))
     resolved = []
     for index, (cfg, data) in enumerate(loaded):
         # Revisit the existing metadata without resetting extractor records.
