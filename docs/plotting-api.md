@@ -116,12 +116,36 @@ full figure height in inches. A bound can leave unused space or reduce
 the usable axes width; it never stretches the data or changes the limits.
 
 The renderer calculates the height after drawing the datasets, colorbars,
-and axes settings. It uses the allocated plotting area, not simply the
-outer width times the data aspect ratio, so subplot margins and colorbar
-space are accounted for. With the same width, X span and layout, sensors
-of different Y extent have the same physical data-unit scale. Numeric
-positive axes.aspect values are also supported. Explicit xlim/ylim,
-including reversed limits, take precedence over the full data extent.
+and axes settings. It keeps subplot margins and vertical colorbar thickness
+fixed in inches, rather than allowing them to scale with figure height.
+The default margins use the original subplot settings, reference figsize
+and font sizes; the original figsize height is a reference for margins
+and colorbar thickness only. With the same width, X span and layout,
+different Y extents grow only the data area. Numeric positive axes.aspect
+values are also supported. Explicit xlim/ylim, including reversed limits,
+take precedence over the full data extent.
+
+For a series of plots requiring identical geometry, use an explicit
+shared layout if desired:
+
+```yaml
+style:
+  figure:
+    autosize_from_data_aspect: true
+    base_width: 5.0
+    margins_inches: {left: 0.8, right: 0.65, bottom: 0.7, top: 0.3}
+    colorbar_width: 0.15
+  export:
+    bbox_inches: null
+```
+
+All four margins are optional nonnegative distances in inches.
+colorbar_width is an optional positive vertical colorbar thickness in
+inches, constrained by the allocated colorbar space. The right margin
+reserves room outside the subplot allocation; the colorbar and its gap
+remain within that allocation. Increase margins if using unusually large
+fonts, long labels or other decorations. Height bounds smaller than the
+fixed vertical margins are rejected.
 
 Autosizing is opt-in and is supported for standard single-panel plots
 through both render and draw_figure. It requires linear X and Y axes, a
@@ -133,10 +157,13 @@ custom Python generators and multipanel autosizing are not supported;
 use explicit figure sizes there. Setting autosize_from_data_aspect: false
 disables an inherited autosizing policy.
 
-Export with bbox_inches: tight can crop the outer canvas to slightly
-different widths due to labels or colorbars; omit tight cropping if the
-exported canvas width must be identical across sensors. Similarly, use
-consistent LaTeX scaling to preserve the physical data-unit scale.
+For identical exported widths, explicitly set style.export.bbox_inches:
+null (with Matplotlib's default savefig.bbox setting). Tight cropping can
+change the outer canvas width and shift axes relative to each other.
+The fixed physical margins are intended to prevent clipping without tight
+cropping; increase them if custom decorations need additional space.
+Use the same export DPI, X limits and LaTeX inclusion width for the
+entire series to preserve physical scale and typography.
 
 For Python, pass the same figure mapping to draw_figure(style=...) and
 axes={"aspect": "equal"} to draw_figure. Low-level drawing functions do

@@ -101,7 +101,11 @@ axes:
 style:
   figure:
     autosize_from_data_aspect: true
-    base_width: 4.0
+    base_width: 5.0
+    margins_inches: {left: 0.8, right: 0.65, bottom: 0.7, top: 0.3}
+    colorbar_width: 0.15
+  export:
+    bbox_inches: null
 parameters:
   norm: log
   cmap: inferno

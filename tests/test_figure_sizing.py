@@ -29,9 +29,12 @@ def test_sensor_geometry_and_colorbar(aspect):
             assert ax.get_xlim() == (0, 6)
             assert ax.get_ylim() == (0, yspan)
             assert fig.get_figwidth() == 4
-            results.append((fig.get_figheight(), ax.bbox.width / 6))
-    assert results[1][0] == pytest.approx(2 * results[0][0])
+            results.append((fig.get_figheight(), ax.bbox.width / 6,
+                            ax.bbox.height / fig.dpi, ax.bbox.y0 / fig.dpi,
+                            fig.axes[1].bbox.width / fig.dpi))
+    assert results[1][0] - results[0][0] == pytest.approx(results[0][2])
     assert results[1][1] == pytest.approx(results[0][1])
+    assert results[1][3:] == pytest.approx(results[0][3:])
 
 
 def test_explicit_reversed_limits():
@@ -64,6 +67,8 @@ def test_height_bounds(height, limit):
     {"base_width": 0}, {"min_height": 3, "max_height": 1},
     {"autosize_from_data_aspect": "true"}, {"max_height": float("inf")},
     {"base_width": True}, {"min_height": -1},
+    {"margins_inches": {"bottom": -1}}, {"margins_inches": {"unknown": 1}},
+    {"colorbar_width": 0},
 ])
 def test_invalid_sizing_options(keys):
     with pytest.raises(ValueError, match="figure"):
@@ -122,3 +127,41 @@ def test_yaml_render_autosize(tmp_path, monkeypatch):
               "parameters": {"norm": "log", "cmap": "inferno"},
               "datasets": [{"source": {"file": "hitmap.txt", "format": "ascii"}}]}
     assert render(figure, project).is_file()
+
+
+def test_fixed_canvas_sensor_series(tmp_path):
+    """Reproduce short, square and tall hitmaps with real text and log colorbars."""
+    from PIL import Image
+    style = {"rcParams": {"font.size": 12, "axes.labelsize": 12, "ytick.labelsize": 16},
+             "figure": {"figsize": [6.4, 4], "autosize_from_data_aspect": True,
+                        "base_width": 5, "colorbar_width": 0.15,
+                        "margins_inches": {"left": 0.8, "right": 0.55,
+                                           "bottom": 0.7, "top": 0.3}}}
+    cfg = DatasetConfig.from_arrays("histogram_2d", style={"norm": "log", "cmap": "inferno"})
+    data = {"xedges": [-3, 0, 3], "yedges": [-6, 0, 6], "values": [[0, 1], [2, 20]]}
+    geometries = []
+    sizes = []
+    for i, span in enumerate((4.2, 6.2, 12.4)):
+        axes = {"aspect": "equal", "xlim": [-3.1, 3.1], "ylim": [-span/2, span/2],
+                "xlabel": "X [cm]", "ylabel": "Y [cm]"}
+        with draw_figure([(cfg, data)], style=style, axes=axes) as (fig, ax):
+            fig.canvas.draw()
+            renderer = fig.canvas.get_renderer()
+            box = fig.get_tightbbox(renderer)
+            assert box.x0 >= 0 and box.y0 >= 0
+            assert box.x1 <= fig.get_figwidth() and box.y1 <= fig.get_figheight()
+            bar = fig.axes[1].bbox
+            assert bar.y0 == pytest.approx(ax.bbox.y0)
+            assert bar.height == pytest.approx(ax.bbox.height)
+            geometries.append((ax.bbox.width / fig.dpi, ax.bbox.y0 / fig.dpi,
+                               bar.width / fig.dpi, ax.bbox.height / fig.dpi,
+                               fig.get_figheight()))
+            file = tmp_path / f"sensor_{i}.png"
+            fig.savefig(file, dpi=150, bbox_inches=None)
+            with Image.open(file) as image:
+                sizes.append(image.size)
+    assert [w for w, _ in sizes] == [750] * 3
+    assert sizes[0][1] < sizes[1][1] < sizes[2][1]
+    for width, bottom, bar_width, data_height, figure_height in geometries:
+        assert (width, bottom, bar_width) == pytest.approx(geometries[0][:3])
+        assert figure_height - data_height == pytest.approx(1.0)
