@@ -11,8 +11,14 @@ from .histograms import load_ascii_histogram, load_root_histogram
 TABULAR_FORMATS = frozenset({"csv", "tsv", "txt", "dat"})
 
 
-def _filtered_table(path, delimiter, fields, filters, context):
-    """Filter original text cells before converting selected plot fields."""
+def _filtered_table(path, delimiter, fields, filters, context, *, missing=None, record_filters=True):
+    """Filter rows, then parse only the selected numerical columns.
+
+    An explicit missing policy uses this strict, rectangular table parser.
+    Missing values are recognized separately from malformed numbers.
+    """
+    if not isinstance(fields, dict) or not fields or any(not isinstance(v, str) for v in fields.values()):
+        raise ValueError("Tabular columns must map plot fields to column names")
     if not isinstance(filters, dict):
         raise ValueError("source.filters must be a mapping")
     for column, expected in filters.items():
@@ -45,7 +51,7 @@ def _filtered_table(path, delimiter, fields, filters, context):
                       for column, expected in filters.items()]
         indices = {key: header.index(column) for key, column in fields.items()}
         selected = {key: [] for key in fields}
-        total = matched = 0
+        total = matched = dropped = 0
 
         def matches(cell, expected):
             if isinstance(expected, str):
@@ -65,17 +71,40 @@ def _filtered_table(path, delimiter, fields, filters, context):
                        for index, accepted in conditions):
                 continue
             matched += 1
+            values = {}
+            absent = []
             for key, index in indices.items():
+                cell = row[index].strip()
+                if missing is not None and cell.casefold() in ("", "nan", "na", "n/a"):
+                    absent.append(header[index])
+                    continue
                 try:
-                    selected[key].append(float(row[index]))
+                    value = float(cell)
                 except ValueError:
                     raise ValueError(f"Non-numeric data in selected row {total}, column {header[index]}") from None
+                if missing is not None and not math.isfinite(value):
+                    raise ValueError(f"Non-finite data in selected row {total}, column {header[index]}")
+                values[key] = value
+            if absent:
+                if missing == "error":
+                    raise ValueError(f"Missing data in selected row {total}, column {absent[0]}")
+                dropped += 1
+                continue
+            for key, value in values.items():
+                selected[key].append(value)
     if not matched:
-        raise ValueError("No rows matched source.filters")
+        raise ValueError("No rows matched source.filters" if record_filters else "Tabular source has no data rows")
+    if matched == dropped:
+        raise ValueError("No data rows remain after dropping missing measurements")
     if context is not None:
-        context.record_metadata("row_filters", filters)
+        if record_filters:
+            context.record_metadata("row_filters", filters)
         context.record_metadata("total_rows", total)
         context.record_metadata("matched_rows", matched)
+        if missing is not None:
+            context.record_metadata("missing_policy", missing)
+            context.record_metadata("dropped_missing_rows", dropped)
+            context.record_metadata("retained_rows", matched - dropped)
     return {key: np.asarray(values, dtype=float) for key, values in selected.items()}
 
 
@@ -150,6 +179,13 @@ def _load_dataset(source, root, *, kind=None, project=None, context=None):
     fields = source.get("columns", {})
     if "filters" in source and fmt not in TABULAR_FORMATS:
         raise ValueError("source.filters is supported only for CSV/TSV/TXT/DAT tables")
+    missing = None
+    if "missing" in source:
+        missing = source["missing"]
+        if missing not in ("error", "drop"):
+            raise ValueError("source.missing must be error or drop")
+        if fmt not in TABULAR_FORMATS:
+            raise ValueError("source.missing is supported only for CSV/TSV/TXT/DAT tables")
     if fmt != "root" and ("canvas" in source or "drop_zero_bins" in source):
         raise ValueError("source.canvas and drop_zero_bins require ROOT format")
     if fmt == "python":
@@ -160,8 +196,9 @@ def _load_dataset(source, root, *, kind=None, project=None, context=None):
         return load_ascii_histogram(path, source, kind)
     if fmt in ("csv", "tsv", "txt", "dat"):
         delimiter = source.get("delimiter", {"csv": ",", "tsv": "\t"}.get(fmt))
-        if "filters" in source:
-            return _filtered_table(path, delimiter, fields, source["filters"], context)
+        if "filters" in source or missing is not None:
+            return _filtered_table(path, delimiter, fields, source.get("filters", {}), context,
+                                   missing=missing, record_filters="filters" in source)
         raw = np.genfromtxt(path, delimiter=delimiter, names=True, encoding="utf-8")
         return {key: np.atleast_1d(raw[name]) for key, name in fields.items()}
     if fmt == "json":

@@ -67,3 +67,49 @@ selected rows, and shared histogram edges are computed from the selected
 datasets together. Provenance records row_filters, total_rows and
 matched_rows per dataset, plus the original source fingerprint.
 Other source formats do not support filters and reject the key.
+
+
+## Missing measurements
+
+Use an explicit policy on named-column tables when different measurements
+have different acquisition ranges:
+
+```yaml
+source_defaults:
+  format: csv
+  file: IV_L3DL100112.csv
+  missing: drop
+datasets:
+  - id: T4
+    source:
+      columns: {x: Voltage, y: M3DL1T4001124A2}
+  - id: T2
+    source:
+      columns: {x: Voltage, y: M3DL1T2001122A2}
+```
+
+With missing: drop, a row is discarded for a dataset only when one or
+more of its selected numeric columns contain an empty/whitespace cell,
+NaN, NA or N/A (case insensitive). Missing cells in unselected columns
+do not affect that dataset. All selected fields, including uncertainties
+and weights, stay aligned. Filters are applied before the missing-value
+policy; scaling and normal scientific validation occur afterward.
+The original file is not changed. No missing value is imputed or
+extrapolated; line plots connect the remaining points, including across
+interior missing rows. For an explicit gap, split the data into segments.
+
+The default remains strict finite-data validation with the existing
+adapter; explicitly setting missing: error rejects recognized missing
+tokens at loading time. Both explicit policies use the rectangular,
+named-column parser also used by source.filters. Every record must
+have the same number of columns as the header, even when values are
+absent (include trailing delimiters in CSV). Arbitrary nonnumeric text
+and infinities are errors, even on a row with a missing measurement
+in another selected column. Whitespace-delimited tables must use an
+explicit missing token rather than omitting a field. Empty datasets
+are errors. Other source formats reject source.missing.
+
+Per-dataset provenance records missing_policy, total_rows, matched_rows
+(before dropping missing rows), dropped_missing_rows and retained_rows
+when a policy is explicitly configured. Existing filters-only provenance
+is unchanged.

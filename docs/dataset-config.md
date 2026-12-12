@@ -51,3 +51,12 @@ include zero and the desired final channel boundary. Standard plots apply
 these settings after drawing; Python generators receive them before drawing
 and can deliberately override them. Unspecified intervals preserve existing
 Matplotlib tick behavior.
+
+
+## Incomplete tabular measurements
+
+Set source_defaults.missing: drop to remove incomplete rows independently
+for each dataset in a shared CSV/TSV/TXT/DAT file. A dataset can override
+the policy with source.missing: error. The default remains strict
+finite-data validation. See [native tabular filters and missing measurements](csv-filters.md#missing-measurements)
+for supported tokens, row-width requirements and provenance.
