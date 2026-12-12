@@ -213,3 +213,61 @@ def test_replace_rollback_on_reference_change(tmp_path, monkeypatch):
     assert not (p["root"] / "images/renamed.png").exists()
     assert p["figures_path"].read_bytes() == before
     assert (p["root"] / "main.tex").read_text() == r"\includegraphics{images/a.png}" + "\n"
+
+
+def test_stage_new_split_merge_and_no_overwrite(tmp_path):
+    p = replacement_fixture(tmp_path)
+    root = p["root"]
+    original = p["figures"]["a"]
+    split1 = {**original, "original_image": "images/combined.png",
+              "output": "images/part1.png"}
+    split2 = {**split1, "output": "images/part2.png"}
+    merged = {k: v for k, v in original.items() if k != "original_image"}
+    merged["output"] = "images/merged.png"
+    p["figures"].update(part1=split1, part2=split2, merged=merged)
+    (root / "images/combined.png").write_bytes(b"combined")
+    (root / "main.tex").write_text(r"\includegraphics{images/a.png}" + "\n" +
+                                  r"\includegraphics{images/combined.png}" + "\n")
+    save_registry(p)
+    for f in (split1, split2, merged):
+        rendered(p, f)
+    original_registry = p["figures_path"].read_bytes()
+    original_tex = (root / "main.tex").read_bytes()
+    plan = publish(p, stage_new=True)
+    assert plan["mode"] == "stage-new"
+    assert plan["counts"] == {"deferred": 1, "ready": 3}
+    assert publish(p, reviewed_plan=plan, apply=True)["published_count"] == 3
+    assert (root / "images/a.png").read_bytes() == b"old"
+    assert (root / "images/combined.png").read_bytes() == b"combined"
+    assert p["figures_path"].read_bytes() == original_registry
+    assert (root / "main.tex").read_bytes() == original_tex
+    assert not (root / "images/gallery").exists()
+    for f in (split1, split2, merged):
+        path = root / f["output"]
+        assert path.read_bytes() == b"new"
+        assert not path.with_name(path.name + ".json").exists()
+    assert publish(p, stage_new=True)["counts"] == {"deferred": 1, "unchanged": 3}
+
+
+def test_stage_new_protects_unconfigured_destinations(tmp_path):
+    p = fixture(tmp_path)
+    a = p["figures"]["a"]
+    a["output"] = "images/unconfigured.png"
+    p["figures"]["protected"] = {"type": "unclassified", "original_image": a["output"]}
+    rendered(p, a)
+    plan = publish(p, stage_new=True)
+    assert plan["counts"] == {"invalid": 1, "skipped": 1}
+    assert not (p["root"] / a["output"]).exists()
+
+
+def test_stage_new_rejects_stale_review_if_destination_created(tmp_path):
+    p = fixture(tmp_path)
+    a = p["figures"]["a"]
+    a["output"] = "images/new.png"
+    rendered(p, a)
+    plan = publish(p, stage_new=True)
+    path = p["root"] / a["output"]
+    path.write_bytes(b"another file")
+    with pytest.raises(ValueError, match="stale"):
+        publish(p, reviewed_plan=plan, apply=True)
+    assert path.read_bytes() == b"another file"

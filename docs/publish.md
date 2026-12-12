@@ -84,3 +84,28 @@ verifies expected reference resolution. In-process failures roll back
 images, TeX and registry edits. This is not a crash-proof filesystem
 transaction; use a clean, backed-up thesis clone and keep the registry
 under backup/version control. No Git staging, commit or push is performed.
+
+
+## Stage new files for manual split and merge layouts
+
+If you want to handle LaTeX, original-image archival and registry changes
+yourself, stage only verified outputs that do not yet exist in the thesis:
+
+```bash
+thesis-tools --config integration/project.yaml publish --stage-new > stage_plan.json
+jq '.counts, .unresolved' stage_plan.json
+jq '.items[] | select(.status == "ready") | .destination' stage_plan.json
+thesis-tools --config integration/project.yaml publish --plan stage_plan.json --apply
+```
+
+The stage-new mode includes all configured output paths, including split
+parts, renamed outputs and numerical plots without original_image.
+It never overwrites an existing destination, archives originals, updates
+LaTeX, modifies the registry, copies render manifests, or commits/pushes.
+Existing identical files are unchanged; differing existing destinations
+are deferred. Output collisions with another figure's original or output
+path and gallery destinations are rejected. The usual reviewed-plan,
+source/manifest verification, unresolved-reference and rollback protections
+remain in force. The apply command recovers the mode from the saved plan.
+After staging, edit the thesis manually. Use the existing replace-originals
+mode separately if automatic one-to-one replacement is desired.

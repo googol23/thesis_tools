@@ -148,15 +148,49 @@ def _plan(project, ids, include_unreferenced, *, replacement=False):
             "unresolved": unresolved, "blocked": bool(unresolved)}, before
 
 
-def publish(project, *, ids=None, include_unreferenced=False, reviewed_plan=None,
-            apply=False, allow_unresolved=False):
+def _stage_new_plan(project, ids):
+    """Select only new verified output files, never replace an existing image."""
+    plan, before = _plan(project, ids, True, replacement=True)
+    root = Path(plan["root"])
+    gallery = _safe_path(root, "images/gallery")
+    owners = {}
+    for key, figure in project["figures"].items():
+        for name in (figure.get("original_image"), _output_name(figure)):
+            if isinstance(name, str):
+                owners.setdefault(str(Path(name)).casefold(), set()).add(key)
+    for row in plan["items"]:
+        if row["status"] != "ready":
+            continue
+        name = row["destination"]
+        if _safe_path(root, name).is_relative_to(gallery):
+            status, reason = "invalid", "gallery cannot be a staging destination"
+        elif owners.get(str(Path(name)).casefold(), set()) - {row["figure_id"]}:
+            status, reason = "invalid", "destination belongs to another figure definition"
+        elif row["destination_sha256"] is not None:
+            status, reason = "deferred", "stage-new never overwrites existing files"
+        else:
+            row["note"] = "new output only; original images and LaTeX remain unchanged"
+            continue
+        row.update(status=status, reason=reason)
+        row.pop("action", None)
+    plan.update(mode="stage-new", counts=dict(sorted(Counter(
+        r["status"] for r in plan["items"]).items())))
+    return plan, before
+
+
+def publish(project, *, ids=None, include_unreferenced=False, stage_new=False,
+            reviewed_plan=None, apply=False, allow_unresolved=False):
     """Only ready entries are copied; a reviewed plan is mandatory for writes."""
     if apply:
         if not isinstance(reviewed_plan, dict):
             raise ValueError("A reviewed publish plan is required")
         ids = reviewed_plan["figure_ids"]
         include_unreferenced = reviewed_plan["include_unreferenced"]
-    plan, before = _plan(project, ids, include_unreferenced)
+        stage_new = reviewed_plan.get("mode") == "stage-new"
+    if stage_new:
+        plan, before = _stage_new_plan(project, ids)
+    else:
+        plan, before = _plan(project, ids, include_unreferenced)
     if not apply:
         return plan
     if reviewed_plan != plan:
@@ -168,14 +202,18 @@ def publish(project, *, ids=None, include_unreferenced=False, reviewed_plan=None
     completed = []
     created_dirs = []
     # Backups live outside the thesis tree; temporary writes are atomic siblings.
-    def replace(src, dst):
+    def replace(src, dst, *, exclusive=False):
         fd, tmp_name = tempfile.mkstemp(dir=dst.parent, prefix=".publish-")
         os.close(fd)
         tmp = Path(tmp_name)
         try:
             shutil.copyfile(src, tmp)
             os.chmod(tmp, (dst.stat().st_mode if dst.exists() else src.stat().st_mode) & 0o777)
-            os.replace(tmp, dst)
+            if exclusive:
+                # A concurrent creation must not turn staging into overwrite.
+                os.link(tmp, dst)
+            else:
+                os.replace(tmp, dst)
         finally:
             tmp.unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(prefix="thesis-publish-") as temp:
@@ -203,7 +241,7 @@ def publish(project, *, ids=None, include_unreferenced=False, reviewed_plan=None
                 if old is not None:
                     backup = backups / str(index)
                     shutil.copy2(dst, backup)
-                replace(src, dst)
+                replace(src, dst, exclusive=stage_new)
                 completed.append((dst, backup))
                 if fingerprint(dst) != row["output_sha256"]:
                     raise ValueError("Published bytes failed checksum verification")
