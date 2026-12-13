@@ -9,7 +9,7 @@ import tempfile
 from .gallery import _safe_path
 from .inventory import EXTENSIONS, scan
 from .provenance import fingerprint, manifest
-from .static_images import IMAGE_TYPES
+from .static_images import IMAGE_TYPES, image_paths, is_rename_only
 from .dataset_config import PLOT_TYPES
 
 
@@ -66,7 +66,7 @@ def _json_value(value):
     return json.loads(json.dumps(value, allow_nan=False))
 
 
-def _plan(project, ids, include_unreferenced, *, replacement=False):
+def _plan(project, ids, include_unreferenced, *, replacement=False, direct_static=False):
     root = Path(project["root"]).resolve()
     generated = Path(project["output"]).resolve()
     if generated == root or generated.is_relative_to(root) or root.is_relative_to(generated):
@@ -150,6 +150,24 @@ def _plan(project, ids, include_unreferenced, *, replacement=False):
                 continue
             if row["split"] and name == original:
                 skip("invalid", "split output would overwrite the combined original")
+                continue
+            if direct_static and is_rename_only(figure):
+                # No render artifact is required for an explicitly unmodified
+                # static image. The reviewed source checksum is authoritative.
+                original_path, _ = image_paths(figure, project)
+                if not original_path.is_file():
+                    skip("missing", "original image missing; check its configured path")
+                    continue
+                digest = fingerprint(original_path)
+                old_digest = fingerprint(destination) if destination.is_file() else None
+                row.update(source=str(original_path), source_kind="original",
+                           output_sha256=digest, destination_sha256=old_digest)
+                if old_digest == digest:
+                    skip("unchanged", "destination already contains identical original bytes")
+                elif old_digest is not None:
+                    skip("invalid", "rename-only destination already exists with different bytes")
+                else:
+                    row.update(status="ready", action="create")
                 continue
             if not source.is_file():
                 skip("missing", "generated output missing")

@@ -10,6 +10,14 @@ RASTER_SUFFIXES = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp"}
 VECTOR_SUFFIXES = {".pdf", ".svg", ".eps"}
 
 
+def is_rename_only(figure):
+    """Explicit static paths with no processing or numerical configuration."""
+    return (figure.get("type") in IMAGE_TYPES
+            and isinstance(figure.get("original_image"), str)
+            and isinstance(figure.get("output"), str)
+            and set(figure) <= {"type", "original_image", "output", "publication"})
+
+
 def image_paths(figure, project):
     root = Path(project["root"]).resolve()
     name = figure["original_image"]

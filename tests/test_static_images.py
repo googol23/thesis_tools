@@ -70,3 +70,13 @@ def test_missing_dpi(project):
 def test_extension_mismatch(project):
     figure = {"type": "picture", "original_image": "image.png", "output": "image.pdf"}
     assert classify(figure, project) == "invalid-config"
+
+
+@pytest.mark.parametrize("kind", ["picture", "diagram"])
+def test_rename_only_render_is_lossless(project, kind):
+    source = project["root"] / "old.png"
+    Image.new("RGB", (200, 100)).save(source, dpi=(72, 72))
+    figure = {"type": kind, "original_image": "old.png", "output": "new.png"}
+    output = render(figure, project)
+    assert output.name == "new.png"
+    assert output.read_bytes() == source.read_bytes()

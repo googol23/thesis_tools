@@ -66,6 +66,30 @@ Comments, scientific settings and IDs are preserved. Re-render after
 publication to refresh manifests against the relocated original paths.
 Archived sources are not archived again on subsequent publications.
 
+### Rename-only pictures and diagrams
+
+A minimal static definition requests a byte-for-byte filename change:
+
+```yaml
+type: picture
+original_image: images/chapter_04/l2dl0_in_lt.png
+output: images/chapter_04/l2dl0_ladder_test_setup.png
+```
+
+With replace-originals, these definitions (also allowing publication
+metadata) use the original file directly, without requiring a generated
+image or render manifest. The plan records source_kind: original and
+the original's SHA-256, which is checked again on apply. The original
+is archived and copied unchanged to the new path, with the usual TeX
+and registry synchronization. A same-path copy is a no-op; an existing
+identical renamed destination can be retained while archiving the
+original. A differing existing destination is rejected, and an absent
+original must be corrected manually. The extension must remain the same.
+Explicit resize or other processing fields still require the regular
+render-and-manifest workflow. Shared/staged originals remain protected.
+The standalone render command also continues to support byte-for-byte
+copies under a new filename.
+
 The same command stages complex replacements while processing ordinary
 one-to-one replacements. Shared originals are detected across the entire
 registry (including unselected and unclassified definitions). Split

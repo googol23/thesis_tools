@@ -113,7 +113,7 @@ def _expected_signature(inv, mapping):
 
 
 def _replacement_plan(project, ids):
-    plan, before = _plan(project, ids, True, replacement=True)
+    plan, before = _plan(project, ids, True, replacement=True, direct_static=True)
     root = Path(plan["root"])
     gallery = _safe_path(root, "images/gallery")
     if gallery.exists() and not gallery.is_dir():
@@ -255,6 +255,12 @@ def publish_replacements(project, *, ids=None, reviewed_plan=None, apply=False, 
             directory.mkdir()
             created_dirs.append(directory)
 
+    def publication_source(row, *, after_archive=False):
+        if row.get("source_kind") == "original":
+            name = row.get("archive", row["original_image"]) if after_archive else row["original_image"]
+            return _safe_path(root, name)
+        return _safe_path(generated, row["destination"])
+
     def copy_atomic(src, dst, *, exclusive=False):
         fd, name = tempfile.mkstemp(dir=dst.parent, prefix=".publish-")
         os.close(fd)
@@ -275,12 +281,14 @@ def publish_replacements(project, *, ids=None, reviewed_plan=None, apply=False, 
             # Verify all generated artifacts and destinations before any write.
             for row in ready:
                 dst = _safe_path(root, row["destination"])
-                src = _safe_path(generated, row["destination"])
-                meta = _safe_path(generated, row["destination"] + ".json")
+                src = publication_source(row)
                 old = fingerprint(dst) if dst.is_file() else None
-                if (old != row["destination_sha256"] or fingerprint(src) != row["output_sha256"]
-                        or fingerprint(meta) != row["manifest_sha256"]):
+                if old != row["destination_sha256"] or fingerprint(src) != row["output_sha256"]:
                     raise ValueError("Publish input changed: " + row["destination"])
+                if row.get("source_kind") != "original":
+                    meta = _safe_path(generated, row["destination"] + ".json")
+                    if fingerprint(meta) != row["manifest_sha256"]:
+                        raise ValueError("Publish manifest changed: " + row["destination"])
             for move in plan["archives"]:
                 src, dst = (_safe_path(root, move[k]) for k in ("source", "destination"))
                 if fingerprint(src) != move["sha256"]:
@@ -295,7 +303,9 @@ def publish_replacements(project, *, ids=None, reviewed_plan=None, apply=False, 
                 archived.append((src, dst))
             for i, row in enumerate(ready):
                 dst = _safe_path(root, row["destination"])
-                src = _safe_path(generated, row["destination"])
+                src = publication_source(row, after_archive=True)
+                if fingerprint(src) != row["output_sha256"]:
+                    raise ValueError("Publish source changed: " + row["destination"])
                 if dst.is_file() and fingerprint(dst) == row["output_sha256"]:
                     continue
                 mkdir(dst.parent)
@@ -303,7 +313,7 @@ def publish_replacements(project, *, ids=None, reviewed_plan=None, apply=False, 
                 if dst.exists():
                     backup = backups / str(i)
                     shutil.copy2(dst, backup)
-                copy_atomic(src, dst, exclusive=row["publication"] == "stage")
+                copy_atomic(src, dst, exclusive=row["publication"] == "stage" or row.get("source_kind") == "original")
                 copied.append((dst, backup))
                 if fingerprint(dst) != row["output_sha256"]:
                     raise ValueError("Published output checksum mismatch")

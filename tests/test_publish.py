@@ -375,3 +375,120 @@ def test_invalid_publication_configuration(tmp_path, fields):
     p["figures"]["a"].update(fields)
     save_registry(p)
     assert publish_replacements(p)["counts"] == {"invalid": 1}
+
+
+@pytest.mark.parametrize("kind", ["picture", "diagram"])
+@pytest.mark.parametrize("existing", [False, True])
+def test_rename_only_publishes_without_render(tmp_path, kind, existing):
+    import yaml
+    from thesis_tools.publish_replace import publish_replacements
+    p = replacement_fixture(tmp_path)
+    root = p["root"]
+    p["figures"]["a"] = {"type": kind, "original_image": "images/a.png",
+                        "output": "images/renamed.png"}
+    save_registry(p)
+    dst = root / "images/renamed.png"
+    if existing:
+        dst.write_bytes(b"old")
+        (root / "main.tex").write_text(r"\includegraphics{images/renamed.png}" + "\n")
+    assert not (p["output"] / "images/renamed.png").exists()
+    plan = publish_replacements(p)
+    assert plan["counts"] == {"ready": 1}
+    row = plan["items"][0]
+    assert row["source_kind"] == "original"
+    assert row["action"] == ("retain" if existing else "create")
+    assert "manifest_sha256" not in row
+    assert (root / "images/a.png").read_bytes() == b"old"
+    assert len(plan["archives"]) == 1
+    assert len(plan["tex_changes"]) == (0 if existing else 1)
+    result = publish_replacements(p, reviewed_plan=plan, apply=True)
+    assert result["archived_count"] == 1
+    assert (root / "images/gallery/a.png").read_bytes() == dst.read_bytes() == b"old"
+    assert not (root / "images/a.png").exists()
+    assert (root / "main.tex").read_text() == r"\includegraphics{images/renamed.png}" + "\n"
+    p["figures"] = yaml.safe_load(p["figures_path"].read_text())["figures"]
+    assert p["figures"]["a"]["original_image"] == "images/gallery/a.png"
+    assert publish_replacements(p)["counts"] == {"unchanged": 1}
+
+
+def test_rename_only_same_name_without_render(tmp_path):
+    from thesis_tools.publish_replace import publish_replacements
+    p = replacement_fixture(tmp_path)
+    p["figures"]["a"] = {"type": "picture", "original_image": "images/a.png",
+                        "output": "images/a.png"}
+    save_registry(p)
+    plan = publish_replacements(p)
+    assert plan["counts"] == {"unchanged": 1}
+    assert not plan["archives"] and not plan["tex_changes"]
+
+
+def test_rename_only_source_change_invalidates_plan(tmp_path):
+    from thesis_tools.publish_replace import publish_replacements
+    p = replacement_fixture(tmp_path)
+    p["figures"]["a"] = {"type": "diagram", "original_image": "images/a.png",
+                        "output": "images/renamed.png"}
+    save_registry(p)
+    plan = publish_replacements(p)
+    (p["root"] / "images/a.png").write_bytes(b"changed")
+    with pytest.raises(ValueError, match="stale"):
+        publish_replacements(p, reviewed_plan=plan, apply=True)
+    assert not (p["root"] / "images/renamed.png").exists()
+
+
+@pytest.mark.parametrize("case", ["collision", "extension", "missing", "resize"])
+def test_rename_only_safety(tmp_path, case):
+    from thesis_tools.publish_replace import publish_replacements
+    p = replacement_fixture(tmp_path)
+    f = {"type": "picture", "original_image": "images/a.png",
+         "output": "images/renamed.png"}
+    p["figures"]["a"] = f
+    if case == "collision":
+        (p["root"] / f["output"]).write_bytes(b"unrelated")
+    elif case == "extension":
+        f["output"] = "images/renamed.jpg"
+    elif case == "missing":
+        (p["root"] / f["original_image"]).unlink()
+    else:
+        f["resize"] = {"target_dpi": 300, "width_mm": 80}
+    save_registry(p)
+    plan = publish_replacements(p)
+    assert plan["counts"] == {("invalid" if case in ("collision", "extension") else "missing"): 1}
+    assert not plan["archives"]
+
+
+def test_rename_only_shared_original_stages_without_archival(tmp_path):
+    from thesis_tools.publish_replace import publish_replacements
+    p = replacement_fixture(tmp_path)
+    a = {"type": "picture", "original_image": "images/a.png", "output": "images/part1.png"}
+    b = {**a, "output": "images/part2.png"}
+    p["figures"] = {"a": a, "b": b}
+    save_registry(p)
+    plan = publish_replacements(p)
+    assert plan["counts"] == {"ready": 2}
+    assert not plan["archives"] and not plan["registry_changes"]
+    publish_replacements(p, reviewed_plan=plan, apply=True)
+    for name in ("a.png", "part1.png", "part2.png"):
+        assert (p["root"] / "images" / name).read_bytes() == b"old"
+
+
+def test_rename_only_rollback(tmp_path, monkeypatch):
+    from thesis_tools import publish_replace as module
+    p = replacement_fixture(tmp_path)
+    p["figures"]["a"] = {"type": "diagram", "original_image": "images/a.png",
+                        "output": "images/renamed.png"}
+    save_registry(p)
+    plan = module.publish_replacements(p)
+    before = p["figures_path"].read_bytes()
+    scan = module._scan
+    def fail(project):
+        if (p["root"] / "images/renamed.png").exists():
+            raise ValueError("simulated failure")
+        return scan(project)
+    monkeypatch.setattr(module, "_scan", fail)
+    with pytest.raises(ValueError, match="simulated failure"):
+        module.publish_replacements(p, reviewed_plan=plan, apply=True)
+    assert (p["root"] / "images/a.png").read_bytes() == b"old"
+    assert not (p["root"] / "images/renamed.png").exists()
+    assert not (p["root"] / "images/gallery").exists()
+    assert p["figures_path"].read_bytes() == before
+    assert (p["root"] / "main.tex").read_text() == r"\includegraphics{images/a.png}" + "\n"
