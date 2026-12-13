@@ -57,3 +57,66 @@ multipanel:
     fontweight: bold
   legend:
     frameon: false
+
+# Hardware photo annotation defaults (only used when annotations is present).
+image_annotations:
+  coordinates: normalized
+  dpi: 100
+  reference_height: 773
+
+  background:
+    dim: 0.46
+    tint: 0
+    foreground_tint: 0.09
+    tint_color: "#35A6DA"
+    feather: 0
+    blur: 0
+
+  canvas:
+    background: white
+    margin: 16
+    gap: 15
+
+  badge:
+    radius: 23
+    facecolor: "#173C55"
+    edgecolor: "#FFFFFF"
+    linewidth: 2.7
+    color: "#FFFFFF"
+    fontsize: 27
+    fontweight: bold
+
+  leader:
+    color: "#FFFFFF"
+    linewidth: 2.7
+    stroke_color: "#173C55"
+    stroke_width: 4.8
+    stroke_alpha: 0.55
+    endpoint_radius: 4.7
+    endpoint_edgecolor: "#173C55"
+    endpoint_linewidth: 0.8
+
+  outline:
+    color: "#FFFFFF"
+    facecolor: none
+    linewidth: 1.728
+    linestyle: [0, [5, 3]]
+    stroke_color: "#389AD1"
+    stroke_width: 3.168
+    corner_radius: 12
+
+  legend:
+    show: true
+    placement: right
+    width: 365
+    padding: 18
+    radius: 12
+    fontsize: 15.84
+    fontweight: semibold
+    facecolor: "#FAFBFC"
+    edgecolor: "#173C55"
+    labelcolor: "#101F2F"
+    border_width: 1.5
+    separator_color: "#C7D1DB"
+    separator_width: 1
+    linespacing: 1.2

@@ -1,0 +1,68 @@
+# Converted from the original hardware annotation generator.
+# Uses the shared image_annotations hardware style in configs/style.yaml.
+images_chapter_04_l2dl0_in_lt:
+  type: picture
+  original_image: images/gallery/l2dl0_in_lt.png
+  output: images/chapter_04/l2dl0_ladder_test_setup.png
+  annotations:
+    coordinates: pixels
+    reference_size: [1207, 773]
+    regions:
+      - {type: rectangle, start: [300, 3], end: [611, 195], outline: true}
+      - {type: rectangle, start: [716, 3], end: [994, 207], outline: true}
+      - {type: rectangle, start: [91, 399], end: [193, 484], outline: true}
+      - {type: rectangle, start: [781, 408], end: [880, 491], outline: true}
+      - {type: rectangle, start: [13, 484], end: [237, 582], outline: true}
+      - {type: rectangle, start: [763, 491], end: [1186, 587], outline: true}
+      - {type: rectangle, start: [13, 611], end: [227, 761], outline: true}
+      - {type: rectangle, start: [846, 613], end: [1047, 765], outline: true}
+      - type: polyline
+        points: [[1016, 269], [1044, 215], [1060, 166], [1026, 137]]
+        width: 72
+        softness: 12
+      - type: polyline
+        points: [[1186, 172], [1163, 92], [1110, 65], [1048, 63]]
+        width: 42
+        softness: 12
+      - type: polyline
+        points: [[1055, 308], [1054, 341], [1038, 366], [1012, 372], [982, 362]]
+        width: 32
+        softness: 12
+    items:
+      - type: badge
+        text: "1"
+        label: Readout boards
+        position: [662, 31]
+        leaders: [[[632, 31], [602, 48]], [[695, 31], [726, 49]]]
+      - type: badge
+        text: "2"
+        label: Data readout cables
+        position: [1144, 214]
+        leaders: [[[1102, 214], [1040, 230]]]
+      - type: badge
+        text: "3"
+        label: Cooling pipes
+        position: [1143, 349]
+        leaders: [[[1100, 349], [1031, 368]]]
+      - {type: badge, text: "4", label: FEB boxes, position: [202, 387]}
+      - {type: badge, text: "4", label: FEB boxes, position: [873, 395]}
+      - type: badge
+        text: "5"
+        label: Biasing interfaces
+        position: [291, 543]
+        leaders: [[[261, 543], [215, 535]]]
+      - type: badge
+        text: "5"
+        label: Biasing interfaces
+        position: [709, 549]
+        leaders: [[[748, 549], [805, 524]]]
+      - type: badge
+        text: "6"
+        label: "High- and low-voltage\ncables"
+        position: [272, 672]
+        leaders: [[[248, 672], [206, 688]]]
+      - type: badge
+        text: "6"
+        label: "High- and low-voltage\ncables"
+        position: [799, 672]
+        leaders: [[[821, 672], [875, 690]]]

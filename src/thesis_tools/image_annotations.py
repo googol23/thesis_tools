@@ -5,27 +5,35 @@ import matplotlib
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
-from matplotlib.patches import Rectangle, Ellipse, Polygon, FancyArrowPatch
+from matplotlib.patches import Rectangle, Ellipse, Polygon, FancyArrowPatch, FancyBboxPatch
+import matplotlib.patheffects as pe
 from matplotlib.text import Text, Annotation
 from matplotlib.colors import to_rgba
 from matplotlib.legend import Legend
 from PIL import Image
 from .config import merge
 from .image_masks import foreground_mask, process_background
+from .hardware_annotations import (BADGE, LEADER, CANVAS, EXTERNAL, EXTERNAL_KEYS,
+                                   validate_style, scale_for, geometry, badge_entries,
+                                   draw_badge, draw_leader, decorate_canvas)
 
 _SHAPES = {"rectangle": {"start", "end"}, "ellipse": {"start", "end"},
            "polygon": {"points"}, "polyline": {"points", "width"}}
 _TEXT = {"color", "fontsize", "fontweight", "fontstyle", "fontfamily",
          "ha", "va", "multialignment", "alpha", "zorder", "bbox", "rotation"}
-_OUTLINE = {"color", "linewidth", "linestyle", "alpha", "zorder", "facecolor"}
+_OUTLINE = {"color", "linewidth", "linestyle", "alpha", "zorder", "facecolor",
+            "stroke_color", "stroke_width", "corner_radius"}
 _BOX = {"boxstyle", "facecolor", "edgecolor", "linewidth", "linestyle", "alpha", "pad"}
 _ARROW = {"arrowstyle", "color", "linewidth", "linestyle", "alpha", "mutation_scale",
           "shrinkA", "shrinkB", "connectionstyle"}
 _LEGEND = {"show", "loc", "fontsize", "title", "title_fontsize", "frameon", "facecolor",
-           "edgecolor", "framealpha", "ncols", "bbox_to_anchor", "labelcolor"}
+           "edgecolor", "framealpha", "ncols", "bbox_to_anchor", "labelcolor"} | EXTERNAL_KEYS
 _DEFAULTS = {
-    "coordinates": "normalized", "dpi": 100,
-    "background": {"dim": 0, "tint": 0, "tint_color": "#64748b", "blur": 0, "feather": 0},
+    "coordinates": "normalized", "dpi": 100, "reference_height": None,
+    "reference_size": None,
+    "badge": BADGE, "leader": LEADER, "canvas": CANVAS,
+    "background": {"dim": 0, "tint": 0, "foreground_tint": 0,
+                   "tint_color": "#64748b", "blur": 0, "feather": 0},
     "text": {"color": "white", "fontsize": 12, "ha": "center", "va": "center",
              "multialignment": "center", "rotation": 0},
     "callout": {"color": "black", "fontsize": 12, "ha": "center", "va": "center",
@@ -36,7 +44,7 @@ _DEFAULTS = {
     "marker": {"color": "white", "fontsize": 12, "ha": "center", "va": "center",
                "fontweight": "bold", "rotation": 0,
                "bbox": {"boxstyle": "circle,pad=0.25", "facecolor": "#0072B2", "edgecolor": "white"}},
-    "legend": {"show": False, "loc": "upper right", "fontsize": 12},
+    "legend": {"show": False, "loc": "upper right", "fontsize": 12, **EXTERNAL},
     "regions": [], "items": [],
 }
 
@@ -66,10 +74,19 @@ def _shape(spec, mode, size=None, *, region=False):
     kind = spec.get("type")
     if kind not in _SHAPES:
         raise ValueError("Unsupported annotation region/outline shape")
-    extra = {"id"} if region else {"style", "label"}
+    extra = {"id", "outline", "corner_radius", "softness"} if region else {"style", "label"}
     _mapping(spec, _SHAPES[kind] | {"type"} | extra, "annotation shape")
     if region and "id" in spec and (not isinstance(spec["id"], str) or not spec["id"].strip()):
         raise ValueError("Region id must be a nonempty string")
+    if region:
+        if "outline" in spec and type(spec["outline"]) is not bool:
+            raise ValueError("Region outline must be boolean")
+        if "corner_radius" in spec:
+            if kind != "rectangle":
+                raise ValueError("corner_radius is only valid for rectangles")
+            _number(spec["corner_radius"], "corner_radius", 0, 1 if mode == "normalized" else None)
+        if "softness" in spec:
+            _number(spec["softness"], "softness", 0, 1 if mode == "normalized" else None)
     if kind in ("rectangle", "ellipse"):
         a, b = (_point(spec.get(key), mode, size) for key in ("start", "end"))
         if a[0] == b[0] or a[1] == b[1]:
@@ -114,6 +131,16 @@ def _text_options(style, kind):
 def _outline_options(style, kind):
     options = dict(_mapping(style, _OUTLINE, "outline style"))
     color = options.pop("color", "white")
+    if "stroke_color" in options:
+        to_rgba(options.pop("stroke_color"))
+    for key in ("stroke_width", "corner_radius"):
+        if key in options:
+            _number(options.pop(key), key, 0)
+    if isinstance(options.get("linestyle"), list):
+        dash = options["linestyle"]
+        if len(dash) != 2 or not isinstance(dash[1], list):
+            raise ValueError("Invalid outline dash pattern")
+        options["linestyle"] = (dash[0], tuple(dash[1]))
     if kind == "polyline":
         if options.pop("facecolor", "none") != "none":
             raise ValueError("Polyline cannot have a facecolor")
@@ -130,12 +157,12 @@ def resolve_annotations(figure, global_style, size=None):
     if "annotations" not in figure:
         return None
     local = _mapping(figure["annotations"], set(_DEFAULTS), "annotations")
-    profile = _mapping(global_style.get("image_annotations", {}), set(_DEFAULTS)-{"regions","items"},
+    profile = _mapping(global_style.get("image_annotations", {}), set(_DEFAULTS)-{"regions","items","reference_size"},
                        "global image_annotations")
     local_profile = _mapping(figure.get("style", {}).get("image_annotations", {}),
-                             set(_DEFAULTS)-{"regions","items"}, "figure image_annotations")
+                             set(_DEFAULTS)-{"regions","items","reference_size"}, "figure image_annotations")
     for layer in (profile, local_profile, local):
-        for key in ("background", "text", "callout", "outline", "marker", "legend"):
+        for key in ("background", "text", "callout", "outline", "marker", "legend", "badge", "leader", "canvas"):
             if key in layer and not isinstance(layer[key], dict):
                 raise ValueError(f"annotations.{key} must be a mapping")
     cfg = merge(merge(merge(deepcopy(_DEFAULTS), profile), local_profile), local)
@@ -144,19 +171,27 @@ def resolve_annotations(figure, global_style, size=None):
         raise ValueError("annotations.coordinates must be normalized or pixels")
     if _number(cfg["dpi"], "annotation dpi", 0, 2400) <= 0:
         raise ValueError("annotation dpi must be positive")
+    reference = cfg["reference_size"]
+    if reference is not None:
+        if (not isinstance(reference, (list, tuple)) or len(reference) != 2
+                or any(type(v) is not int or v <= 0 for v in reference)):
+            raise ValueError("reference_size requires two positive integer dimensions")
+        if size and not math.isclose(size[0]/size[1], reference[0]/reference[1], rel_tol=.005):
+            raise ValueError("Source aspect ratio differs from annotation reference_size")
+    bounds = reference or size
     bg = _mapping(cfg["background"], set(_DEFAULTS["background"]), "background")
-    for k in ("dim", "tint"):
+    for k in ("dim", "tint", "foreground_tint"):
         _number(bg[k], k, 0, 1)
     to_rgba(bg["tint_color"])
     for k in ("blur", "feather"):
-        _number(bg[k], k, 0, 1 if mode == "normalized" else (max(size) if size else None))
+        _number(bg[k], k, 0, 1 if mode == "normalized" else (max(bounds) if bounds else None))
     if not isinstance(cfg["regions"], list) or not isinstance(cfg["items"], list):
         raise ValueError("annotations.regions and items must be lists")
     ids = set()
     for r in cfg["regions"]:
         if not isinstance(r, dict):
             raise ValueError("Region must be a mapping")
-        _shape(r, mode, size, region=True)
+        _shape(r, mode, bounds, region=True)
         if "id" in r:
             if r["id"] in ids:
                 raise ValueError("Duplicate region id")
@@ -168,16 +203,37 @@ def resolve_annotations(figure, global_style, size=None):
         legend = _mapping(cfg["legend"], _LEGEND, "annotation legend")
         if type(legend["show"]) is not bool:
             raise ValueError("legend.show must be boolean")
-        if legend["show"]:
+        validate_style(cfg, _mapping, _number)
+        if legend["show"] and legend["placement"] == "inside":
             # Validate loc, font and other artist kwargs with a disposable axes.
-            Legend(Figure().add_subplot(), [], [], **{k:v for k,v in legend.items() if k != "show"})
+            Legend(Figure().add_subplot(), [], [], **{k:v for k,v in legend.items()
+                                                     if k != "show" and k not in EXTERNAL_KEYS})
+        if legend["placement"] == "right":
+            for key in ("facecolor", "edgecolor", "labelcolor"):
+                if key in legend:
+                    to_rgba(legend[key])
+            if _number(legend["fontsize"], "legend fontsize", 0) <= 0:
+                raise ValueError("legend fontsize must be positive")
         for item in cfg["items"]:
             if not isinstance(item, dict):
                 raise ValueError("Annotation item must be a mapping")
             kind = item.get("type")
             if kind in _SHAPES:
-                _shape(item, mode, size)
+                _shape(item, mode, bounds)
                 _outline_options(merge(cfg["outline"], _mapping(item.get("style", {}), _OUTLINE, "outline style")), kind)
+            elif kind == "badge":
+                _mapping(item, {"type", "text", "position", "label", "leaders"}, "badge")
+                if not isinstance(item.get("text"), str) or not item["text"].strip():
+                    raise ValueError("Badge text must be a nonempty string")
+                _point(item.get("position"), mode, bounds)
+                leaders = item.get("leaders", [])
+                if not isinstance(leaders, list):
+                    raise ValueError("Badge leaders must be a list of paths")
+                for path in leaders:
+                    if not isinstance(path, list) or not path:
+                        raise ValueError("Leader requires at least one endpoint")
+                    for p in path:
+                        _point(p, mode, bounds)
             elif kind in ("text", "callout", "marker"):
                 allowed = {"type", "text", "position", "rotation", "style", "label"}
                 if kind == "callout":
@@ -185,9 +241,9 @@ def resolve_annotations(figure, global_style, size=None):
                 _mapping(item, allowed, "annotation item")
                 if not isinstance(item.get("text"), str) or not item["text"].strip():
                     raise ValueError("Annotation text must be a nonempty string")
-                _point(item.get("position"), mode, size)
+                _point(item.get("position"), mode, bounds)
                 if kind == "callout":
-                    _point(item.get("target"), mode, size)
+                    _point(item.get("target"), mode, bounds)
                 style = merge(cfg[kind], _mapping(item.get("style", {}), _TEXT | ({"arrowprops"} if kind == "callout" else set()), "text style"))
                 if "rotation" in item:
                     style["rotation"] = item["rotation"]
@@ -196,6 +252,10 @@ def resolve_annotations(figure, global_style, size=None):
                 raise ValueError("Unsupported annotation item type")
             if "label" in item and (not isinstance(item["label"], str) or not item["label"].strip()):
                 raise ValueError("Annotation legend label must be a nonempty string")
+        badge_entries(cfg)
+        if legend["show"] and legend["placement"] == "right":
+            if any(item.get("label") and item["type"] != "badge" for item in cfg["items"]):
+                raise ValueError("External legend labels require badge items")
     except (TypeError, AttributeError, KeyError) as exc:
         raise ValueError(f"Invalid image annotation: {exc}") from exc
     return cfg
@@ -215,17 +275,41 @@ def coordinate_transform(mode, original_size, output_size):
 
 def _draw_items(ax, cfg, point):
     handles = {}
-    for item in cfg["items"]:
+    size = (round(ax.get_xlim()[1]), round(ax.get_ylim()[0]))
+    scale = scale_for(cfg, size)
+    dpi = cfg["dpi"]
+    # Optional outlines reuse the exact foreground geometry.
+    region_items = []
+    for r in cfg["regions"]:
+        if not r.get("outline"):
+            continue
+        item = {k:v for k,v in r.items() if k not in ("id","outline","softness","corner_radius","width")}
+        if "corner_radius" in r:
+            x0,y0 = point((0,0))
+            x1,y1 = point((r["corner_radius"],r["corner_radius"]))
+            item["style"] = {"corner_radius": min(x1-x0,y1-y0)/scale}
+        region_items.append(item)
+    for item in region_items + cfg["items"]:
         kind = item["type"]
         label = item.get("label")
         if kind in _SHAPES:
-            style = _outline_options(merge(cfg["outline"], item.get("style", {})), kind)
+            raw_style = merge(cfg["outline"], item.get("style", {}))
+            style = _outline_options(raw_style, kind)
+            if "linewidth" in style:
+                style["linewidth"] *= scale
+            style.setdefault("zorder",5)
             if kind in ("rectangle", "ellipse"):
                 a, b = point(item["start"]), point(item["end"])
                 x, y = min(a[0],b[0]), min(a[1],b[1])
                 w, h = abs(a[0]-b[0]), abs(a[1]-b[1])
-                artist = (Rectangle((x,y),w,h,**style) if kind == "rectangle" else
-                          Ellipse((x+w/2,y+h/2),w,h,**style))
+                radius = min(raw_style.get("corner_radius",0)*scale, w/2,h/2)
+                if kind == "rectangle" and radius:
+                    artist = FancyBboxPatch((x,y),w,h,
+                                            boxstyle=f"round,pad=0,rounding_size={radius}",**style)
+                elif kind == "rectangle":
+                    artist = Rectangle((x,y),w,h,**style)
+                else:
+                    artist = Ellipse((x+w/2,y+h/2),w,h,**style)
                 ax.add_patch(artist)
             else:
                 pts = [point(p) for p in item["points"]]
@@ -235,7 +319,19 @@ def _draw_items(ax, cfg, point):
                 else:
                     artist = Line2D(*zip(*pts), **style)
                     ax.add_line(artist)
-            color = item.get("style", {}).get("color", cfg["outline"]["color"])
+            if raw_style.get("stroke_width",0):
+                artist.set_path_effects([pe.Stroke(linewidth=raw_style["stroke_width"]*scale,
+                                                 foreground=raw_style.get("stroke_color","#389AD1")),
+                                         pe.Normal()])
+            color = raw_style["color"]
+        elif kind == "badge":
+            pos = point(item["position"])
+            for path in item.get("leaders", []):
+                draw_leader(ax,[pos]+[point(p) for p in path],cfg["leader"],scale,dpi)
+            draw_badge(ax,pos,item["text"],cfg["badge"],scale,dpi)
+            color = cfg["badge"]["facecolor"]
+            if label:
+                label = item["text"] + " — " + label
         else:
             style = merge(cfg[kind], item.get("style", {}))
             if "rotation" in item:
@@ -255,8 +351,9 @@ def _draw_items(ax, cfg, point):
                     label = item["text"] + " — " + label
         if label:
             handles.setdefault(label, Line2D([], [], color=color, marker="o", linestyle="none"))
-    if cfg["legend"]["show"] and handles:
-        ax.legend(list(handles.values()), list(handles), **{k:v for k,v in cfg["legend"].items() if k!="show"})
+    if cfg["legend"]["show"] and cfg["legend"]["placement"] == "inside" and handles:
+        ax.legend(list(handles.values()), list(handles), **{k:v for k,v in cfg["legend"].items()
+                                                           if k!="show" and k not in EXTERNAL_KEYS})
 
 
 def annotation_layer(size, cfg, point, rc=None):
@@ -286,14 +383,16 @@ def annotate_image(image, cfg, original_size, rc=None):
     """Composite the processed background and transparent vector annotations."""
     alpha = "A" in image.getbands() or "transparency" in image.info
     base = image.convert("RGBA" if alpha else "RGB")
-    point, length = coordinate_transform(cfg["coordinates"], original_size, base.size)
-    mask = foreground_mask(base.size, cfg["regions"], point, length, cfg["background"]["feather"])
+    point, length = coordinate_transform(cfg["coordinates"], cfg["reference_size"] or original_size, base.size)
+    scale = scale_for(cfg, base.size)
+    mask = foreground_mask(base.size, cfg["regions"], point, length, cfg["background"]["feather"],
+                           corner_radius=cfg["outline"].get("corner_radius",0)*scale)
     base = process_background(base, mask, cfg["background"], length)
-    if cfg["items"]:
+    if cfg["items"] or any(r.get("outline") for r in cfg["regions"]):
         layer = annotation_layer(base.size, cfg, point, rc)
         result = Image.alpha_composite(base.convert("RGBA"), layer)
         # Compositing fully transparent pixels can discard hidden RGB values.
         # Paste only where the annotation layer actually covers a pixel.
         result = Image.composite(result, base.convert("RGBA"), layer.getchannel("A").point(lambda a: 255 if a else 0))
-        return result if alpha else result.convert("RGB")
-    return base
+        base = result if alpha else result.convert("RGB")
+    return decorate_canvas(base, cfg, rc)

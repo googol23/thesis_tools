@@ -126,3 +126,63 @@ writing. Publication verifies the render manifest; annotations do not
 qualify for the rename-only fast path. After archival, rerender against
 the gallery original. Use replace-originals rather than copying over
 the original directly if repeatable annotation is required.
+
+
+## Hardware annotation style
+
+The numbered-badge style supports repeated component numbers, bent leader
+paths with endpoint dots, rounded outlines with a contrasting stroke,
+and a separate legend panel. See configs/style.yaml for the centralized
+hardware appearance and examples/annotations/fee_setup.yaml for a photo
+definition that uses it. No generator script is needed.
+
+    annotations:
+      regions:
+        - type: rectangle
+          start: [0.2, 0.3]
+          end: [0.6, 0.8]
+          outline: true
+      items:
+        - type: badge
+          text: "1"
+          label: High voltage
+          position: [0.7, 0.2]
+          leaders:
+            - [[0.7, 0.4], [0.55, 0.5]]
+            - [[0.8, 0.4], [0.8, 0.6]]
+
+A leader starts at the badge center automatically. Each path is a list of
+one or more subsequent points. Repeat the same text and label on several
+badges to make a single legend entry; conflicting labels are rejected.
+Regions can specify outline: true to draw their outline as well as protect
+the underlying pixels. Rectangles can use corner_radius (coordinate units)
+or the shared outline.corner_radius (reference pixels). Region softness
+is a Gaussian radius in coordinate units, for intentionally soft masks.
+outline.stroke_color and stroke_width add a contrasting stroke behind the
+outline; widths are points, as for outline.linewidth. A YAML dash pattern
+such as [0, [5, 3]] is supported. A separate foreground_tint value optionally
+tints the protected pixels, while tint still applies to the background.
+
+Shared badge, leader and canvas settings are in image_annotations.
+Badge radius, badge fontsize, leader widths, canvas margin/gap and external
+legend width, padding, radius, border and separator widths are reference
+pixels. Set reference_height (e.g. 773) to scale them with the final photo
+height; omit it for absolute output pixels. Outline widths and the external
+legend fontsize are points at annotation dpi, also scaled by reference_height.
+Per-figure reference_size: [width, height] optionally defines the coordinate
+reference for pixel-mode geometry and checks aspect ratio; coordinates scale
+to the source or resized photo. It is not a shared style setting.
+
+With legend.show: true and placement: right, labelled badges appear in a
+separate legend to the right of the photo. The legend uses the same badge
+style, frame, separators and one shared font size reduced if necessary.
+Only labelled badges are supported in the right legend; use placement:
+inside for the previous generic Matplotlib legend. External legend sizing is
+controlled by legend.width, padding, radius, border_width, separator_width,
+separator_color, fontweight, linespacing and the usual fontsize, facecolor,
+edgecolor and labelcolor. Canvas background, margin and gap are independent
+of figure/export layout. Output grows to accommodate the legend and margins;
+the photo is not resized. Provenance records the true output_pixels and
+photo_rect [left, top, width, height]. With explicit resize, width_mm records
+the full canvas print width and photo_width_mm the intended photo width.
+Without the right legend or margins the original canvas size is retained.

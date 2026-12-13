@@ -5,13 +5,9 @@ images_chapter_02_fee_setup:
   output: images/chapter_02/fee_setup.png
   annotations:
     coordinates: normalized
-    dpi: 100
-    background: {dim: 0.45, tint: 0.08, feather: 0.004}
-    callout:
-      fontsize: 12
-      fontweight: bold
-      bbox: {facecolor: white, edgecolor: "#333333", alpha: 0.95}
-      arrowprops: {color: "#333333", linewidth: 1.5}
+    background:
+      foreground_tint: 0
+      feather: 0.004
     regions:
       # Housings and aluminium cooling plates (left, centre, right).
       - id: left_setup
@@ -115,19 +111,27 @@ images_chapter_02_fee_setup:
         width: 0.016
         points: [[0.664,0.768],[0.700,0.808],[0.742,0.825],[0.767,0.812],[0.785,0.737]]
     items:
-      - type: callout
-        text: "Data cables"
-        target: [0.562,0.496]
-        position: [0.490,0.165]
-      - type: callout
-        text: "High voltage"
-        target: [0.899,0.657]
-        position: [0.793,0.235]
-      - type: callout
-        text: "Low voltage"
-        target: [0.921,0.722]
-        position: [0.920,0.370]
-      - type: callout
-        text: "Cooling block"
-        target: [0.862,0.790]
-        position: [0.766,0.918]
+      - type: badge
+        text: "1"
+        label: High voltage
+        position: [0.793, 0.235]
+        leaders:
+          - [[0.815, 0.40], [0.899, 0.657]]
+      - type: badge
+        text: "2"
+        label: Low voltage
+        position: [0.920, 0.370]
+        leaders:
+          - [[0.949, 0.48], [0.921, 0.722]]
+      - type: badge
+        text: "3"
+        label: Cooling block
+        position: [0.766, 0.918]
+        leaders:
+          - [[0.808, 0.86], [0.862, 0.790]]
+      - type: badge
+        text: "4"
+        label: Data readout cables
+        position: [0.490, 0.165]
+        leaders:
+          - [[0.515, 0.32], [0.562, 0.496]]

@@ -5,6 +5,7 @@ import shutil
 from PIL import Image
 from .config import safe_output, merge
 from .image_annotations import resolve_annotations, annotate_image
+from .hardware_annotations import geometry
 
 IMAGE_TYPES = {"diagram", "picture"}
 RASTER_SUFFIXES = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp"}
@@ -85,6 +86,8 @@ def prepare_image(figure, project, *, overwrite=False, dry_run=False):
         if resize is None:
             info = {"operation": "annotate", "original_pixels": [width, height],
                     "output_pixels": [width, height], "annotations": annotation}
+            final_size, photo_rect, _, _ = geometry(annotation, (width,height))
+            info.update(output_pixels=list(final_size), photo_rect=list(photo_rect))
             if not dry_run:
                 rc = merge(project.get("style", {}), figure.get("style", {})).get("rcParams", {})
                 result = annotate_image(image, annotation, image.size, rc)
@@ -106,7 +109,12 @@ def prepare_image(figure, project, *, overwrite=False, dry_run=False):
                 "target_dpi": target, "effective_dpi": effective,
                 "upscale_limited": new_width < requested_width}
         if annotation is not None:
-            info.update(operation="resize_and_annotate", annotations=annotation)
+            final_size, photo_rect, _, _ = geometry(annotation, (new_width,new_height))
+            info.update(operation="resize_and_annotate", annotations=annotation,
+                        output_pixels=list(final_size), photo_rect=list(photo_rect))
+            if final_size != (new_width,new_height):
+                info["photo_width_mm"] = info["width_mm"]
+                info["width_mm"] = final_size[0]/effective*25.4
         if not dry_run:
             result = image
             if (new_width, new_height) != image.size:
