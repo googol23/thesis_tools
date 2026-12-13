@@ -120,6 +120,46 @@ def grid_positions(config, panels):
     return positions
 
 
+def _multipanel_figure_options(style):
+    """Use a layout-aware canvas unless explicitly opting out.
+
+    Keep native Figure.layout and legacy constructor options compatible;
+    layout_engine is a multipanel style alias for the native layout keyword.
+    """
+    options, _ = figure_options(style, allow_autosize=False)
+    if "layout_engine" in options:
+        engine = options.pop("layout_engine")
+        if "layout" in options and options["layout"] != engine:
+            raise ValueError("Conflicting figure.layout and figure.layout_engine")
+        options["layout"] = engine
+    legacy = any(key in options for key in ("tight_layout", "constrained_layout"))
+    if "layout" in options:
+        if legacy:
+            raise ValueError("Use figure.layout or legacy layout options, not both")
+        if options["layout"] is None:
+            options["layout"] = "none"
+        if options["layout"] not in ("constrained", "compressed", "tight", "none"):
+            raise ValueError("figure.layout must be constrained, compressed, tight or none")
+    elif not legacy:
+        options["layout"] = "constrained"
+    return options
+
+
+def _create_multipanel_canvas(config, style):
+    import matplotlib.pyplot as plt
+    fig = plt.figure(**_multipanel_figure_options(style))
+    try:
+        # Keep explicit spacing and ratios on GridSpec, not subplots_adjust.
+        # Both automatic engines consume GridSpec spacing directly.
+        grid = fig.add_gridspec(config.nrows, config.ncols, width_ratios=config.width_ratios,
+                               height_ratios=config.height_ratios, hspace=config.hspace,
+                               wspace=config.wspace)
+    except BaseException:
+        plt.close(fig)
+        raise
+    return fig, grid
+
+
 def panel_definitions(figure, global_style):
     """Resolve YAML panel defaults; return layout, figure style and panel mappings.
 
@@ -131,6 +171,7 @@ def panel_definitions(figure, global_style):
     local_style = figure.get("style", {})
     profile = merge(global_style.get("multipanel", {}), local_style.get("multipanel", {}))
     style = merge(merge(global_style, profile), local_style)
+    _multipanel_figure_options(style)
     layout = merge(style.get("layout", {}), figure.get("layout", {}))
     config = FigureConfig(**layout, legend=figure.get("legend", {}),
                           shared_labels=figure.get("shared_labels", {}))
@@ -217,12 +258,8 @@ def draw_multipanel_prepared(config, panels, *, style=None):
                             raise ValueError("Conflicting shared axis setting: " + name)
                         shared[name] = axes[name]
     with matplotlib.rc_context(palette_rcparams(style, resolve_palette(style))):
-        options, _ = figure_options(style, allow_autosize=False)
-        fig = plt.figure(**options)
+        fig, grid = _create_multipanel_canvas(config, style)
         try:
-            grid = fig.add_gridspec(config.nrows, config.ncols, width_ratios=config.width_ratios,
-                                   height_ratios=config.height_ratios, hspace=config.hspace,
-                                   wspace=config.wspace)
             axes_by_id = {}
             mode = config.legend.get("mode", "panel")
             for p, pairs in panels:
@@ -279,6 +316,9 @@ def draw_multipanel_prepared(config, panels, *, style=None):
                         legend_ax.legend(list(handles.values()), list(handles), **opts)
                 elif handles:
                     fig.legend(list(handles.values()), list(handles), **opts)
+            # The automatic layout engine reserves physical space for these
+            # artists at draw/save time, independent of the canvas height.
+            # Do not supply normalized x/y positions or fixed margins.
             if "xlabel" in config.shared_labels:
                 fig.supxlabel(config.shared_labels["xlabel"])
             if "ylabel" in config.shared_labels:

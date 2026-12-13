@@ -62,6 +62,44 @@ may live in global style.multipanel.layout or figure.style.layout. A panel accep
 Explicit cells are reserved before automatic row-major placement.
 Overlaps and overflow are rejected. Unoccupied cells have no axes.
 
+## Automatic layout and shared labels
+
+Multipanel figures use Matplotlib constrained layout by default, even on
+very tall stacks. The shared xlabel and ylabel use supxlabel/supylabel;
+the layout engine reserves space for these and tick labels in physical
+units, rather than relying on fixed fractions of the figure height.
+No per-figure label coordinates or bottom-margin adjustments are needed.
+Figure size, GridSpec ratios and explicit hspace/wspace are retained;
+GridSpec supplies spacing directly to the layout engine. Tight export
+cropping is independent of layout and remains optional.
+
+To override the default for a single figure or the centralized
+multipanel style profile:
+
+```yaml
+style:
+  figure:
+    figsize: [8, 24]
+    layout: constrained
+```
+
+The supported native layout values are constrained (default), compressed
+(for fixed-aspect panels), tight, and none (manual/legacy margins).
+figure.layout_engine is accepted as an alias; prefer figure.layout for
+consistency with Matplotlib and the rest of the toolkit. Do not mix
+conflicting layout settings. Explicit legacy figure.tight_layout or
+figure.constrained_layout constructor options remain supported when no
+layout is specified. Layout none preserves manual margins and does not
+automatically adjust shared-label spacing. Existing single-panel sizing
+and layout behavior are unaffected.
+
+Shared tick visibility is based on the occupied cells and sharing groups;
+spanning panels and gaps remain supported. Figure-level shared legends
+without a reserved grid cell may overlap panels (Matplotlib does not
+automatically reserve space for all fig.legend placements). For reliable
+layout, use legend.position to reserve a grid cell or set a suitable
+external placement explicitly.
+
 Panel type is any standard numerical plot type. Dataset type overrides work.
 Figure source_defaults, parameters, axes, statistics, label_template, fit,
 shared_histogram_bins and overlays are inherited by panels; mappings merge
