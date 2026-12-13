@@ -593,3 +593,31 @@ def test_overwrite_rollback_restores_both_original_and_destination(tmp_path, mon
     assert dst.read_bytes() == b"manual"
     assert (p["root"] / "images/a.png").read_bytes() == b"old"
     assert not (p["root"] / "images/gallery").exists()
+
+
+def test_annotated_picture_publication_archives_original(tmp_path):
+    import yaml
+    from PIL import Image
+    from thesis_tools.plotting import render
+    from thesis_tools.publish_replace import publish_replacements
+    p = replacement_fixture(tmp_path)
+    root = p["root"]
+    original = root / "images/a.png"
+    Image.new("RGB", (200, 100), "white").save(original)
+    old = original.read_bytes()
+    p["figures"]["a"] = {"type": "picture", "original_image": "images/a.png",
+                        "output": "images/a.png",
+                        "annotations": {"background": {"dim": .5},
+                        "regions": [{"type": "rectangle", "start": [.2,.2], "end": [.8,.8]}]}}
+    save_registry(p)
+    assert publish_replacements(p)["counts"] == {"stale": 1}
+    rendered_path = render(p["figures"]["a"], p, overwrite=True)
+    plan = publish_replacements(p)
+    assert plan["counts"] == {"ready": 1}
+    assert "source_kind" not in plan["items"][0]
+    publish_replacements(p, reviewed_plan=plan, apply=True)
+    assert (root / "images/gallery/a.png").read_bytes() == old
+    assert original.read_bytes() == rendered_path.read_bytes()
+    p["figures"] = yaml.safe_load(p["figures_path"].read_text())["figures"]
+    render(p["figures"]["a"], p, overwrite=True)
+    assert publish_replacements(p)["counts"] == {"unchanged": 1}

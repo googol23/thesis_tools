@@ -3,7 +3,8 @@ import math
 from pathlib import Path
 import shutil
 from PIL import Image
-from .config import safe_output
+from .config import safe_output, merge
+from .image_annotations import resolve_annotations, annotate_image
 
 IMAGE_TYPES = {"diagram", "picture"}
 RASTER_SUFFIXES = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp"}
@@ -36,6 +37,10 @@ def image_paths(figure, project):
         raise ValueError("Diagram/picture output must preserve the original extension")
     if figure.get("datasets") or figure.get("generator"):
         raise ValueError("Diagram/picture cannot use datasets or generators")
+    if "annotations" in figure:
+        if source.suffix.lower() not in RASTER_SUFFIXES:
+            raise ValueError("Annotations are only supported for raster images")
+        resolve_annotations(figure, project.get("style", {}))
     resize = figure.get("resize")
     if resize is not None:
         if source.suffix.lower() not in RASTER_SUFFIXES:
@@ -64,16 +69,27 @@ def prepare_image(figure, project, *, overwrite=False, dry_run=False):
         raise FileExistsError(output)
     resize = figure.get("resize")
     info = {"operation": "copy"}
-    if resize is None:
+    if resize is None and "annotations" not in figure:
         if not dry_run:
             output.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, output)
         return output, info
     with Image.open(source) as image:
         if getattr(image, "n_frames", 1) != 1:
-            raise ValueError("Resizing multi-frame images is not supported")
+            raise ValueError("Processing multi-frame images is not supported")
         image.load()
         width, height = image.size
+        annotation = resolve_annotations(figure, project.get("style", {}), image.size)
+        if annotation is not None and image.getexif().get(274, 1) != 1:
+            raise ValueError("Normalize EXIF orientation before configuring image annotations")
+        if resize is None:
+            info = {"operation": "annotate", "original_pixels": [width, height],
+                    "output_pixels": [width, height], "annotations": annotation}
+            if not dry_run:
+                rc = merge(project.get("style", {}), figure.get("style", {})).get("rcParams", {})
+                result = annotate_image(image, annotation, image.size, rc)
+                _save_processed(result, image, output, image.info.get("dpi"))
+            return output, info
         target = resize["target_dpi"]
         width_mm = resize.get("width_mm")
         if width_mm is None:
@@ -89,21 +105,30 @@ def prepare_image(figure, project, *, overwrite=False, dry_run=False):
                 "output_pixels": [new_width, new_height], "width_mm": width_mm,
                 "target_dpi": target, "effective_dpi": effective,
                 "upscale_limited": new_width < requested_width}
+        if annotation is not None:
+            info.update(operation="resize_and_annotate", annotations=annotation)
         if not dry_run:
-            output.parent.mkdir(parents=True, exist_ok=True)
             result = image
             if (new_width, new_height) != image.size:
                 # Palette and bilevel images need a continuous-tone mode for Lanczos.
                 if image.mode in ("P", "1"):
                     result = image.convert("RGBA" if "transparency" in image.info else "RGB")
                 result = result.resize((new_width, new_height), Image.Resampling.LANCZOS)
-            options = {"dpi": (effective, effective)}
-            for key in ("icc_profile", "exif"):
-                if image.info.get(key):
-                    options[key] = image.info[key]
-            if image.format == "JPEG":
-                options.update(quality=95, subsampling=0)
-            if image.format == "WEBP":
-                options["lossless"] = True
-            result.save(output, format=image.format, **options)
+            if annotation is not None:
+                rc = merge(project.get("style", {}), figure.get("style", {})).get("rcParams", {})
+                result = annotate_image(result, annotation, image.size, rc)
+            _save_processed(result, image, output, (effective, effective))
     return output, info
+
+
+def _save_processed(result, source, output, dpi):
+    output.parent.mkdir(parents=True, exist_ok=True)
+    options = {"dpi": dpi} if dpi else {}
+    for key in ("icc_profile", "exif"):
+        if source.info.get(key):
+            options[key] = source.info[key]
+    if source.format == "JPEG":
+        options.update(quality=95, subsampling=0)
+    if source.format == "WEBP":
+        options["lossless"] = True
+    result.save(output, format=source.format, **options)

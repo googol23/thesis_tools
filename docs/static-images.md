@@ -1,9 +1,10 @@
 # Diagrams and pictures
 
 Manually classify existing figures with type: diagram or type: picture.
-Both behave identically; no plot cosmetics, datasets, or Python scripts
-are applied. Original images are read relative to the thesis root.
-Without resize, the original bytes are copied into generated output.
+Both behave identically; no datasets or Python scripts are applied.
+Original images are read relative to the thesis root.
+Without resize or annotations, the original bytes are copied into generated output.
+For declarative masks, labels and callouts, see [image annotations](image-annotations.md).
 Omit output to keep the original relative path, or explicitly specify a
 path with the same extension. Replace the automatically generated .pdf
 output for raster originals. Vector PDF, SVG and EPS are copied unchanged.
