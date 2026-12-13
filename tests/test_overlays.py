@@ -165,3 +165,135 @@ def test_box_render_provenance(tmp_path, monkeypatch):
     output = render(figure, {"data": tmp_path, "output": tmp_path / "out", "style": {}})
     record = json.loads(output.with_name(output.name + ".json").read_text())
     assert record["figure"]["overlays"] == [box]
+
+
+@pytest.mark.parametrize("rotation", [0, 30, 90, -45, 180])
+def test_text_overlay_rotates_about_visual_center(rotation):
+    fig, ax = plt.subplots(figsize=(7, 3))
+    try:
+        ax.set_xlim(0, 300)
+        ax.set_ylim(0, 3500)
+        artist, = draw_overlays(ax, [{"type": "text", "x": 150, "y": 2400,
+                                      "text": "Day 0\noperation",
+                                      "rotation": rotation}])
+        assert artist.get_position() == (150, 2400)
+        assert artist.get_horizontalalignment() == "center"
+        assert artist.get_verticalalignment() == "center"
+        assert artist.get_rotation() == pytest.approx(rotation % 360)
+        assert artist.get_rotation_mode() == "anchor"
+        assert artist.get_transform() == ax.transData
+        assert artist.get_clip_on()
+        fig.canvas.draw()
+        box = artist.get_window_extent(fig.canvas.get_renderer())
+        np.testing.assert_allclose([(box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2],
+                                   ax.transData.transform((150, 2400)), atol=0.1)
+    finally:
+        plt.close(fig)
+
+
+def test_text_defaults_and_alignment_override():
+    fig, ax = plt.subplots()
+    try:
+        default, custom = draw_overlays(ax, [
+            {"type": "text", "text": "Default", "x": 0.3, "y": 0.4},
+            {"type": "text", "text": "Custom", "x": 0.5, "y": 0.6,
+             "rotation": 45, "style": {"ha": "left", "va": "bottom",
+             "fontsize": 13, "fontweight": "bold", "color": "tab:red",
+             "alpha": 0.7, "zorder": 7,
+             "bbox": {"facecolor": "white", "edgecolor": "black", "boxstyle": "round,pad=0.2"}}},
+        ])
+        assert default.get_rotation() == 0
+        assert default.get_color() == "black"
+        assert custom.get_ha() == "left" and custom.get_va() == "bottom"
+        assert custom.get_fontsize() == 13
+        assert custom.get_fontweight() == "bold"
+        assert custom.get_color() == "tab:red"
+        assert custom.get_alpha() == 0.7 and custom.get_zorder() == 7
+        assert custom.get_bbox_patch() is not None
+        fig.canvas.draw()
+    finally:
+        plt.close(fig)
+
+
+@pytest.mark.parametrize("fields", [
+    {"text": None}, {"text": 1}, {"text": " "},
+    {"x": None}, {"y": float("inf")}, {"x": True},
+    {"rotation": "vertical"}, {"rotation": True}, {"rotation": float("nan")},
+    {"style": {"linewidth": 2}}, {"style": {"transform": "bad"}},
+    {"style": {"rotation": 45}}, {"style": {"ha": "wrong"}},
+    {"style": {"ha": "left", "horizontalalignment": "right"}},
+    {"style": {"bbox": "bad"}}, {"label": "Not a legend entry"},
+])
+def test_invalid_text_overlay(fields):
+    spec = {"type": "text", "text": "Annotation", "x": 1, "y": 2, **fields}
+    with pytest.raises(ValueError):
+        validate_overlays([spec])
+
+
+def test_text_overlay_preserves_limits_cycle_and_legend():
+    fig, ax = plt.subplots()
+    try:
+        ax.plot([1, 3], [1, 3], label="Data")
+        limits = (ax.get_xlim(), ax.get_ylim())
+        data_lim = ax.dataLim.get_points().copy()
+        artist, = draw_overlays(ax, [{"type": "text", "text": "Outside", "x": 1000, "y": -1000}])
+        fig.canvas.draw()
+        assert artist.get_clip_on()
+        assert (ax.get_xlim(), ax.get_ylim()) == limits
+        np.testing.assert_array_equal(ax.dataLim.get_points(), data_lim)
+        assert ax.get_autoscalex_on() and ax.get_autoscaley_on()
+        assert ax.get_legend_handles_labels()[1] == ["Data"]
+        assert ax.plot([1, 2], [1, 2])[0].get_color() == plt.rcParams["axes.prop_cycle"].by_key()["color"][1]
+    finally:
+        plt.close(fig)
+
+
+def test_text_overlay_log_axes():
+    fig, ax = plt.subplots()
+    try:
+        ax.set_xscale("log")
+        ax.set_yscale("log")
+        ax.set_xlim(1, 100)
+        ax.set_ylim(1, 1000)
+        spec = {"type": "text", "text": "Log coordinates", "x": 10, "y": 100}
+        artist, = draw_overlays(ax, [spec])
+        assert artist.get_position() == (10, 100)
+        assert artist.get_transform() == ax.transData
+        fig.canvas.draw()
+        assert (ax.get_xlim(), ax.get_ylim()) == ((1, 100), (1, 1000))
+        assert not ax.get_autoscalex_on() and not ax.get_autoscaley_on()
+        for change in ({"x": 0}, {"y": -1}):
+            with pytest.raises(ValueError, match="positive"):
+                draw_overlays(ax, [{**spec, **change}])
+        assert len(ax.texts) == 1
+    finally:
+        plt.close(fig)
+
+
+@pytest.mark.parametrize("multipanel", [False, True])
+def test_text_overlay_render_and_provenance(tmp_path, monkeypatch, multipanel):
+    from matplotlib.figure import Figure
+    (tmp_path / "xy.csv").write_text("x,y\n1,2\n2,3\n")
+    spec = {"type": "text", "text": "Full depletion", "x": 1.5, "y": 2.5,
+            "rotation": 90, "style": {"fontsize": 11}}
+    panel = {"type": "line", "datasets": [{"label": "Data", "source": {
+        "format": "csv", "file": "xy.csv", "columns": {"x": "x", "y": "y"}}}]}
+    figure = {"type": "multipanel", "layout": {"nrows": 2, "ncols": 1, "sharex": True},
+              "panel_defaults": {"overlays": [spec]},
+              "panels": [{"id": str(i), **panel} for i in range(2)]} if multipanel else {
+                  **panel, "overlays": [spec]}
+    figure["output"] = "text.png"
+    original = Figure.savefig
+    def inspect(fig, *args, **kwargs):
+        fig.canvas.draw()
+        for ax in fig.axes:
+            assert len(ax.texts) == 1
+            assert ax.texts[0].get_text() == "Full depletion"
+            assert ax.texts[0].get_rotation() == 90
+            assert [t.get_text() for t in ax.get_legend().get_texts()] == ["Data"]
+        return original(fig, *args, **kwargs)
+    monkeypatch.setattr(Figure, "savefig", inspect)
+    output = render(figure, {"data": tmp_path, "output": tmp_path / "out", "style": {}})
+    record = json.loads(output.with_name(output.name + ".json").read_text())
+    config = record["figure"]["panel_defaults"] if multipanel else record["figure"]
+    assert config["overlays"] == [spec]

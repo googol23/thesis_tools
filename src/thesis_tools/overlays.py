@@ -1,16 +1,58 @@
 """Reference artists independent of scientific datasets and autoscaling."""
 import math
 from matplotlib.lines import Line2D
+from matplotlib.text import Text
 
 FIELDS = {"line": {"slope", "intercept"}, "vline": {"x"},
           "hline": {"y"}, "segment": {"start", "end"},
-          "box": {"start", "end"}}
+          "box": {"start", "end"}, "text": {"x", "y", "text", "rotation"}}
+
+_TEXT_STYLE_KEYS = {
+    "color", "alpha", "zorder", "fontsize", "fontweight", "fontstyle",
+    "fontfamily", "horizontalalignment", "verticalalignment",
+    "multialignment", "ha", "va", "bbox",
+}
 
 
 def _number(value, name):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise ValueError(f"Overlay {name} must be a finite number")
     return float(value)
+
+
+def _validate_text(item):
+    """Validate an axes text annotation separately from line artist styles."""
+    if set(item) - (FIELDS["text"] | {"type", "style"}):
+        raise ValueError("Unknown fields for text overlay")
+    content = item.get("text")
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError("Overlay text must be a nonempty string")
+    geometry = {"x": _number(item.get("x"), "x"),
+                "y": _number(item.get("y"), "y"),
+                "text": content}
+    rotation = _number(item.get("rotation", 0), "rotation")
+    style = item.get("style", {})
+    if not isinstance(style, dict) or set(style) - _TEXT_STYLE_KEYS:
+        raise ValueError("Invalid text overlay style keys")
+    style = dict(style)
+    for short, full in (("ha", "horizontalalignment"), ("va", "verticalalignment")):
+        if short in style:
+            if full in style:
+                raise ValueError(f"Text overlay style cannot combine {short} and {full}")
+            style[full] = style.pop(short)
+    if "bbox" in style and style["bbox"] is not None and not isinstance(style["bbox"], dict):
+        raise ValueError("Text overlay bbox must be a mapping or null")
+    options = {"color": "black", "zorder": 3,
+               "horizontalalignment": "center", "verticalalignment": "center",
+               "multialignment": "center", **style,
+               "rotation": rotation, "rotation_mode": "anchor",
+               "clip_on": True}
+    # Validate text and box artist properties before any overlays are drawn.
+    try:
+        Text(0, 0, content, **options)
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError(f"Invalid text overlay style: {exc}") from exc
+    return "text", geometry, options
 
 
 def validate_overlays(overlays):
@@ -23,6 +65,9 @@ def validate_overlays(overlays):
         kind = item.get("type")
         if not isinstance(kind, str) or kind not in FIELDS:
             raise ValueError(f"Unsupported overlay type: {kind}")
+        if kind == "text":
+            result.append(_validate_text(item))
+            continue
         if set(item) - (FIELDS[kind] | {"type", "style", "label"}):
             raise ValueError(f"Unknown fields for {kind} overlay")
         style = item.get("style", {})
@@ -70,6 +115,10 @@ def draw_overlays(ax, overlays):
             if ((ax.get_xscale() == "log" and min(x0, x1) <= 0) or
                     (ax.get_yscale() == "log" and min(y0, y1) <= 0)):
                 raise ValueError("Overlay box coordinates must be positive on logarithmic axes")
+        elif kind == "text":
+            if ((ax.get_xscale() == "log" and geometry["x"] <= 0) or
+                    (ax.get_yscale() == "log" and geometry["y"] <= 0)):
+                raise ValueError("Overlay text coordinates must be positive on logarithmic axes")
     # Resolve pending autoscaling from scientific datasets before adding artists.
     xlim, ylim = ax.get_xlim(), ax.get_ylim()
     data_lim = ax.dataLim.frozen()
@@ -83,6 +132,8 @@ def draw_overlays(ax, overlays):
                 artist = ax.axvline(g["x"], **style)
             elif kind == "hline":
                 artist = ax.axhline(g["y"], **style)
+            elif kind == "text":
+                artist = ax.text(g["x"], g["y"], g["text"], **style)
             elif kind == "box":
                 x0, y0 = g["start"]
                 x1, y1 = g["end"]

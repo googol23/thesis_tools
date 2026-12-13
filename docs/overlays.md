@@ -1,4 +1,4 @@
-# Reference line and box overlays
+# Reference line, box and text overlays
 
 Add overlays at figure level, alongside axes and datasets. They are
 independent of dataset extraction, fits, statistics and categorical colors.
@@ -32,7 +32,7 @@ and segment also support log axes subject to valid data coordinates.
 Equal aspect uses equal data-unit scaling, preserving axis limits by
 default (adjustable: box); a square figure alone is not sufficient.
 
-The default style is black dashed, linewidth 1.5. Style supports color,
+The default line/box style is black dashed, linewidth 1.5. Style supports color,
 linestyle, linewidth, alpha, zorder, marker and markersize. A label adds
 the overlay to the automatically generated legend; omit it to hide the
 entry. Existing custom generator legends are not rebuilt. For custom
@@ -70,3 +70,42 @@ keys and defaults. Coordinates are in data units, not normalized axes or
 figure coordinates. On logarithmic axes, the corresponding coordinates
 must be strictly positive. Boxes are clipped to the axes and do not
 change limits, autoscaling, statistics or the categorical color cycle.
+
+
+## Text annotations
+
+Use type: text to position a string directly on an axes in data coordinates.
+The x and y values identify the **center of the text bounding box** by
+default. Rotation is in degrees in the displayed plot, counterclockwise
+for positive values, with zero (horizontal text) as the default. Rotation
+is about the alignment anchor, not scaled by the data-unit aspect ratio.
+
+```yaml
+overlays:
+  - type: text
+    text: "Full depletion"
+    x: 65
+    y: 2400
+    rotation: 90
+    style:
+      color: black
+      fontsize: 12
+```
+
+Text inherits the current font settings unless explicitly overridden.
+It defaults to black, zorder 3 and centered horizontal, vertical and
+multiline alignment. Style supports color, alpha, zorder, fontsize,
+fontweight, fontstyle, fontfamily, horizontalalignment (ha),
+verticalalignment (va), multialignment and bbox (optional Matplotlib
+text-box style mapping). Set the alignment explicitly to anchor to
+another part of the text; rotation still uses that anchor. Do not mix
+short and long alignment names. The text field is the displayed
+annotation, not a legend label; text overlays never add legend entries.
+
+Coordinates and angles must be finite numbers. On logarithmic axes,
+the corresponding data coordinate must be positive. Text is clipped
+to the axes, does not alter limits or consume palette colors, and
+works with standard plots, custom generator overlays, and multipanel
+panels (including inherited panel_defaults.overlays). Configuration is
+recorded in render provenance. For direct Python, pass the same
+overlay mapping to draw_figure or draw_overlays.
