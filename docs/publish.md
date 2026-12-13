@@ -66,17 +66,43 @@ Comments, scientific settings and IDs are preserved. Re-render after
 publication to refresh manifests against the relocated original paths.
 Archived sources are not archived again on subsequent publications.
 
-For multiple figures sharing an original, the verified parts can be
-staged under their output names. The combined original and its registry
-references are retained until every part is verified and referenced and
-no TeX file references the combined original. Edit the subfigure layout
-manually; the tool never guesses one-to-many replacements. A subsequent
-plan can archive the combined image once these conditions hold.
-Unreferenced new outputs can be staged without inserting TeX references.
-Existing alternate destinations with differing bytes are rejected until
-ownership is resolved. Unconfigured definitions and their image paths
-are protected; collisions and unresolved references require review.
-A static image with an unsupported format conversion remains invalid.
+The same command stages complex replacements while processing ordinary
+one-to-one replacements. Shared originals are detected across the entire
+registry (including unselected and unclassified definitions). Split
+outputs are copied to distinct new paths, but their originals, LaTeX and
+registry entries are never changed by publication, even after manual
+reference edits. A numerical plot without original_image is also staged.
+
+Declare a merge using original_images instead of original_image:
+
+```yaml
+original_images:
+  - images/chapter_04/old_a.png
+  - images/chapter_04/old_b.png
+output: images/chapter_04/combined.png
+```
+
+All declared originals are protected, including against other figure
+definitions. The list is publication/inventory metadata, not a rendering
+input; static picture/diagram rendering still requires original_image.
+For an ambiguous replacement with a single original, opt out of automatic
+archival explicitly:
+
+```yaml
+original_image: images/chapter_04/old_combined.png
+output: images/chapter_04/new_combined.png
+publication: stage
+```
+
+The plan's per-item publication field is replace or stage. Staging never
+overwrites an original or a differing existing destination; choose a
+new output name or resolve the conflict manually. Identical destinations
+remain unchanged. Unconfigured definitions and their image paths are
+protected. Collisions and unresolved references require review. The
+publisher does not infer a merge from plot type or similar filenames;
+declare its originals or use publication: stage. Unreferenced ordinary
+one-to-one originals are archived too when their verified output changes.
+Old reviewed plans must be regenerated for the new plan schema.
 
 The apply phase rechecks the reviewed plan and all artifact fingerprints,
 archives originals without overwriting, edits files atomically, and
@@ -107,5 +133,6 @@ are deferred. Output collisions with another figure's original or output
 path and gallery destinations are rejected. The usual reviewed-plan,
 source/manifest verification, unresolved-reference and rollback protections
 remain in force. The apply command recovers the mode from the saved plan.
-After staging, edit the thesis manually. Use the existing replace-originals
-mode separately if automatic one-to-one replacement is desired.
+After staging, edit the thesis manually. For both behaviors in one
+operation, use replace-originals, which automatically stages complex
+replacements and archives ordinary one-to-one originals.

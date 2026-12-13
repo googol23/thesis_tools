@@ -41,7 +41,7 @@ def main():
     publication.add_argument("--id", action="append", help="Select figure ID; repeat to select multiple")
     publication.add_argument("--include-unreferenced", action="store_true", help="Include alternate/split outputs of referenced originals")
     publish_mode = publication.add_mutually_exclusive_group()
-    publish_mode.add_argument("--replace-originals", action="store_true", help="Plan verified publication, archive originals and update literal TeX references")
+    publish_mode.add_argument("--replace-originals", action="store_true", help="Archive ordinary originals and update literal TeX references; stage split/merge outputs")
     publish_mode.add_argument("--stage-new", action="store_true", help="Copy only verified outputs whose thesis destination does not yet exist; no TeX or registry edits")
     publication.add_argument("--plan", help="Reviewed JSON publish plan")
     publication.add_argument("--apply", action="store_true")

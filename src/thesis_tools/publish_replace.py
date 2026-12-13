@@ -14,7 +14,7 @@ import yaml
 from .gallery import _safe_path
 from .inventory import GRAPHICS
 from .provenance import fingerprint
-from .publish import _plan, _scan, _signature, _output_name
+from .publish import _plan, _scan, _signature, _output_name, _declared_originals
 from .rename_figures import _write
 
 
@@ -126,7 +126,8 @@ def _replacement_plan(project, ids):
         original = f.get("original_image")
         if isinstance(original, str):
             groups[original].append(key)
-            owners[original.casefold()].add(key)
+        for p in _declared_originals(f):
+            owners[str(Path(p)).casefold()].add(key)
         name = _output_name(f)
         if isinstance(name, str):
             owners[name.casefold()].add(key)
@@ -148,6 +149,14 @@ def _replacement_plan(project, ids):
             continue
         if owners[name.casefold()] - {row["figure_id"]}:
             stop(row, "destination is owned by another configured or unconfigured figure", "invalid")
+            continue
+        if row["publication"] == "stage":
+            # Never archive originals or edit their references/registry, even
+            # after the user has manually updated every LaTeX reference.
+            if row["status"] == "ready" and row["destination_sha256"] is not None:
+                stop(row, "manual staging does not overwrite differing existing destinations")
+                continue
+            row["note"] = "manual publication; originals, LaTeX and registry retained"
             continue
         archived = bool(original and _safe_path(root, original).is_relative_to(gallery))
         if archived and not _safe_path(root, original).is_file():
@@ -182,19 +191,13 @@ def _replacement_plan(project, ids):
                 if row["status"] in verified:
                     row["note"] = "shared original retained; not all definitions are verified and selected"
             continue
-        if len(keys) > 1:
-            if any(r["original_references"] or not r["references"] for r in rows):
-                for row in rows:
-                    row["note"] = "split output staged; edit LaTeX manually before archiving combined original"
-                continue
-        else:
-            row = rows[0]
-            if row["status"] == "unchanged" and row["destination"] == original:
-                continue
-            if not row["original_references"] and not row["references"]:
-                continue
-            if row["destination"] != original and row["original_references"]:
-                mapping[original] = row["destination"]
+        if len(keys) > 1 or any(r["publication"] == "stage" for r in rows):
+            continue
+        row = rows[0]
+        if row["status"] == "unchanged" and row["destination"] == original:
+            continue
+        if row["destination"] != original and row["original_references"]:
+            mapping[original] = row["destination"]
         # Archive only if no unselected destination would be affected.
         if owners[original.casefold()] - set(keys):
             raise ValueError("Original also owned by another figure: " + original)
@@ -219,7 +222,7 @@ def _replacement_plan(project, ids):
             row.pop("reason", None)
     tex_changes, tex_edits = _tex_edits(root, before, mapping)
     registry_changes, registry_edit = _registry_edit(project, changes)
-    plan.update(schema_version=2, mode="replace-originals", archives=archives,
+    plan.update(schema_version=3, mode="replace-originals", archives=archives,
                 tex_changes=tex_changes, registry_changes=registry_changes,
                 counts=dict(sorted(Counter(r["status"] for r in plan["items"]).items())))
     return plan, before, mapping, tex_edits, registry_edit
@@ -252,13 +255,16 @@ def publish_replacements(project, *, ids=None, reviewed_plan=None, apply=False, 
             directory.mkdir()
             created_dirs.append(directory)
 
-    def copy_atomic(src, dst):
+    def copy_atomic(src, dst, *, exclusive=False):
         fd, name = tempfile.mkstemp(dir=dst.parent, prefix=".publish-")
         os.close(fd)
         temp = Path(name)
         try:
             shutil.copy2(src, temp)
-            os.replace(temp, dst)
+            if exclusive:
+                os.link(temp, dst)
+            else:
+                os.replace(temp, dst)
         finally:
             temp.unlink(missing_ok=True)
 
@@ -297,7 +303,7 @@ def publish_replacements(project, *, ids=None, reviewed_plan=None, apply=False, 
                 if dst.exists():
                     backup = backups / str(i)
                     shutil.copy2(dst, backup)
-                copy_atomic(src, dst)
+                copy_atomic(src, dst, exclusive=row["publication"] == "stage")
                 copied.append((dst, backup))
                 if fingerprint(dst) != row["output_sha256"]:
                     raise ValueError("Published output checksum mismatch")

@@ -34,6 +34,34 @@ def _output_name(figure):
     return figure.get("output")
 
 
+def _declared_originals(figure):
+    """Collect declared paths conservatively, even for an invalid definition."""
+    original = figure.get("original_image")
+    paths = [original] if isinstance(original, str) else []
+    many = figure.get("original_images")
+    if isinstance(many, list):
+        paths.extend(p for p in many if isinstance(p, str))
+    return list(dict.fromkeys(paths))
+
+
+def _validate_originals(figure):
+    original = figure.get("original_image")
+    if original is not None and (not isinstance(original, str) or not original.strip()):
+        raise ValueError("original_image must be a nonempty path string or null")
+    if "original_images" in figure:
+        many = figure["original_images"]
+        if (original is not None or not isinstance(many, list) or not many
+                or any(not isinstance(p, str) or not p.strip() for p in many)):
+            raise ValueError("original_images must be a nonempty list of paths, without original_image")
+        if len({str(Path(p)).casefold() for p in many}) != len(many):
+            raise ValueError("original_images contains duplicate paths")
+        if figure.get("type") in IMAGE_TYPES:
+            raise ValueError("Static image rendering requires a single original_image")
+    if figure.get("publication", "replace") not in ("replace", "stage"):
+        raise ValueError("publication must be replace or stage")
+    return _declared_originals(figure)
+
+
 def _json_value(value):
     return json.loads(json.dumps(value, allow_nan=False))
 
@@ -56,15 +84,27 @@ def _plan(project, ids, include_unreferenced, *, replacement=False):
         raise ValueError("Unknown figure IDs: " + ", ".join(sorted(set(selected) - set(figures))))
     names = Counter(str(Path(name)).casefold() for f in figures.values()
                     if isinstance((name := _output_name(f)), str))
-    originals = Counter(f.get("original_image") for f in figures.values())
+    originals = Counter(str(Path(p)).casefold() for f in figures.values()
+                        for p in _declared_originals(f))
+    original_owners = {}
+    for key, f in figures.items():
+        for p in _declared_originals(f):
+            original_owners.setdefault(str(Path(p)).casefold(), set()).add(key)
     dirs = [_safe_path(root, name) for name in project["project"].get("image_directories", ["images"])]
     items = []
     for key in selected:
         figure = figures[key]
         original = figure.get("original_image")
         name = _output_name(figure)
+        paths = _declared_originals(figure)
+        split = any(originals[str(Path(p)).casefold()] > 1 for p in paths)
+        manual = split or "original_images" in figure or figure.get("publication") == "stage" or not paths
         row = {"figure_id": key, "original_image": original, "destination": name,
-               "split": bool(original and originals[original] > 1)}
+               "split": split}
+        if "original_images" in figure:
+            row["original_images"] = figure["original_images"]
+        if replacement:
+            row["publication"] = "stage" if manual else "replace"
         items.append(row)
         def skip(status, reason):
             row.update(status=status, reason=reason)
@@ -75,12 +115,17 @@ def _plan(project, ids, include_unreferenced, *, replacement=False):
             skip("invalid", "unsupported figure type")
             continue
         try:
-            if not isinstance(name, str) or (not isinstance(original, str) and not (replacement and original is None)):
+            paths = _validate_originals(figure)
+            if not isinstance(name, str) or (not paths and not replacement):
                 raise ValueError("figure requires original_image and an output path")
             source = _safe_path(generated, name)
             destination = _safe_path(root, name)
-            if original is not None:
-                _safe_path(root, original)
+            for p in paths:
+                _safe_path(root, p)
+            if original_owners.get(str(Path(name)).casefold(), set()) - {key}:
+                raise ValueError("destination is owned by another configured or unconfigured figure")
+            if manual and str(Path(name)).casefold() in {str(Path(p)).casefold() for p in paths}:
+                raise ValueError("split or staged output would overwrite an original")
             if name != str(Path(name)) or destination.suffix.lower() not in EXTENSIONS:
                 raise ValueError("noncanonical or unsupported output path")
             if not any(destination.is_relative_to(d) and destination != d for d in dirs):
@@ -98,7 +143,8 @@ def _plan(project, ids, include_unreferenced, *, replacement=False):
             row["references"] = [
                 {"tex": t, "line": l, "reference": r} for t, l, r in sorted(references.get(name, set()))]
             row["original_references"] = [
-                {"tex": t, "line": l, "reference": r} for t, l, r in sorted(references.get(original, set()))]
+                {"tex": t, "line": l, "reference": r}
+                for t, l, r in sorted({ref for p in paths for ref in references.get(p, set())})]
             if not row["references"] and not (include_unreferenced and (row["original_references"] or replacement)):
                 skip("deferred", "output not referenced; review split or alternate output manually")
                 continue
@@ -155,7 +201,7 @@ def _stage_new_plan(project, ids):
     gallery = _safe_path(root, "images/gallery")
     owners = {}
     for key, figure in project["figures"].items():
-        for name in (figure.get("original_image"), _output_name(figure)):
+        for name in [*_declared_originals(figure), _output_name(figure)]:
             if isinstance(name, str):
                 owners.setdefault(str(Path(name)).casefold(), set()).add(key)
     for row in plan["items"]:

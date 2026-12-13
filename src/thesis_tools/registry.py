@@ -76,8 +76,12 @@ def _figure_images(figure):
     """Include the live output of a definition with an archived original."""
     original = figure.get("original_image")
     images = [original] if original else []
+    many = figure.get("original_images")
+    if isinstance(many, list):
+        images.extend(p for p in many if isinstance(p, str) and p not in images)
     output = figure.get("output")
-    if output and (not original or Path(original).is_relative_to("images/gallery")) and output not in images:
+    if output and (not original or figure.get("publication") == "stage"
+                   or Path(original).is_relative_to("images/gallery")) and output not in images:
         images.append(output)
     return images
 

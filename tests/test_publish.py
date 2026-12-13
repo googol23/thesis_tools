@@ -156,7 +156,7 @@ def test_replace_originals_and_registry(tmp_path, renamed):
     assert publish_replacements(p)["counts"] == {"unchanged": 1}
 
 
-def test_replace_split_staging_then_archive(tmp_path):
+def test_replace_split_staging_retains_original_after_reference_edits(tmp_path):
     from thesis_tools.publish_replace import publish_replacements
     p = replacement_fixture(tmp_path)
     a = p["figures"]["a"]
@@ -174,10 +174,11 @@ def test_replace_split_staging_then_archive(tmp_path):
     tex.write_text(r"\includegraphics{images/part_a.png}" + "\n" +
                    r"\includegraphics{images/part_b.png}" + "\n")
     plan = publish_replacements(p)
-    assert len(plan["archives"]) == 1
+    assert not plan["archives"] and not plan["tex_changes"] and not plan["registry_changes"]
+    assert plan["counts"] == {"unchanged": 2}
     publish_replacements(p, reviewed_plan=plan, apply=True)
-    assert not (p["root"] / "images/a.png").exists()
-    assert (p["root"] / "images/gallery/a.png").read_bytes() == b"old"
+    assert (p["root"] / "images/a.png").read_bytes() == b"old"
+    assert not (p["root"] / "images/gallery").exists()
 
 
 def test_replace_protects_unconfigured_original(tmp_path):
@@ -271,3 +272,106 @@ def test_stage_new_rejects_stale_review_if_destination_created(tmp_path):
     with pytest.raises(ValueError, match="stale"):
         publish(p, reviewed_plan=plan, apply=True)
     assert path.read_bytes() == b"another file"
+
+
+def test_mixed_publication_archive_normal_stage_merge_and_split(tmp_path):
+    import yaml
+    from thesis_tools.publish_replace import publish_replacements
+    p = replacement_fixture(tmp_path)
+    root = p["root"]
+    a = p["figures"]["a"]
+    split = {**a, "original_image": "images/combined.png",
+             "output": "images/part1.png"}
+    other = {**split, "output": "images/part2.png"}
+    merge = {k: v for k, v in a.items() if k != "original_image"}
+    merge.update(original_images=["images/old1.png", "images/old2.png"],
+                 output="images/merged.png")
+    manual = {**a, "original_image": "images/manual.png",
+              "output": "images/manual_new.png", "publication": "stage"}
+    p["figures"].update(split=split, other=other, merged=merge, manual=manual)
+    old = ["combined", "old1", "old2", "manual"]
+    for name in old:
+        (root / f"images/{name}.png").write_bytes(name.encode())
+    tex = root / "main.tex"
+    tex.write_text(tex.read_text() + "".join(
+        r"\includegraphics{images/" + name + ".png}\n" for name in old))
+    original_tex = tex.read_bytes()
+    save_registry(p)
+    for f in (split, other, merge, manual):
+        rendered(p, f)
+    plan = publish_replacements(p)
+    assert plan["counts"] == {"ready": 5}
+    assert [r["source"] for r in plan["archives"]] == ["images/a.png"]
+    assert not plan["tex_changes"]
+    assert [r["figure_id"] for r in plan["registry_changes"]["changes"]] == ["a"]
+    result = publish_replacements(p, reviewed_plan=plan, apply=True)
+    assert result["published_count"] == 5 and result["archived_count"] == 1
+    assert (root / "images/gallery/a.png").read_bytes() == b"old"
+    assert (root / "images/a.png").read_bytes() == b"new"
+    for name in old:
+        assert (root / f"images/{name}.png").read_bytes() == name.encode()
+    for f in (split, other, merge, manual):
+        assert (root / f["output"]).read_bytes() == b"new"
+    assert tex.read_bytes() == original_tex
+    updated = yaml.safe_load(p["figures_path"].read_text())["figures"]
+    assert all(updated[k] == p["figures"][k] for k in ("split", "other", "merged", "manual"))
+
+
+def test_merge_originals_protect_other_definitions(tmp_path):
+    from thesis_tools.publish_replace import publish_replacements
+    p = replacement_fixture(tmp_path)
+    a = p["figures"]["a"]
+    merge = {k: v for k, v in a.items() if k != "original_image"}
+    merge.update(original_images=["images/a.png", "images/other.png"],
+                 output="images/merged.png")
+    p["figures"]["merge"] = merge
+    (p["root"] / "images/other.png").write_bytes(b"other")
+    save_registry(p)
+    rendered(p, merge)
+    plan = publish_replacements(p)
+    assert plan["counts"] == {"invalid": 1, "ready": 1}
+    assert not plan["archives"]
+    publish_replacements(p, reviewed_plan=plan, apply=True)
+    assert (p["root"] / "images/a.png").read_bytes() == b"old"
+    assert (p["root"] / "images/other.png").read_bytes() == b"other"
+
+
+def test_manual_publication_existing_alternate_is_not_overwritten(tmp_path):
+    from thesis_tools.publish_replace import publish_replacements
+    p = replacement_fixture(tmp_path)
+    a = p["figures"]["a"]
+    a.update(publication="stage", output="images/alternate.png")
+    save_registry(p)
+    rendered(p, a)
+    (p["root"] / a["output"]).write_bytes(b"existing")
+    plan = publish_replacements(p)
+    assert plan["counts"] == {"deferred": 1}
+    assert not plan["archives"]
+    publish_replacements(p, reviewed_plan=plan, apply=True)
+    assert (p["root"] / a["output"]).read_bytes() == b"existing"
+    assert (p["root"] / a["original_image"]).read_bytes() == b"old"
+
+
+def test_replace_unreferenced_ordinary_original(tmp_path):
+    from thesis_tools.publish_replace import publish_replacements
+    p = replacement_fixture(tmp_path)
+    (p["root"] / "main.tex").write_text("No graphics here.\n")
+    plan = publish_replacements(p)
+    assert len(plan["archives"]) == 1
+    publish_replacements(p, reviewed_plan=plan, apply=True)
+    assert (p["root"] / "images/gallery/a.png").read_bytes() == b"old"
+    assert (p["root"] / "images/a.png").read_bytes() == b"new"
+
+
+@pytest.mark.parametrize("fields", [
+    {"original_images": ["images/old.png"]},
+    {"publication": "unknown"},
+    {"original_image": None, "original_images": []},
+    {"original_image": None, "original_images": ["../outside.png"]},
+])
+def test_invalid_publication_configuration(tmp_path, fields):
+    from thesis_tools.publish_replace import publish_replacements
+    p = replacement_fixture(tmp_path)
+    p["figures"]["a"].update(fields)
+    save_registry(p)
+    assert publish_replacements(p)["counts"] == {"invalid": 1}
