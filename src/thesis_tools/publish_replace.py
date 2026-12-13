@@ -112,8 +112,9 @@ def _expected_signature(inv, mapping):
                    for image, tex, line, ref in refs), unresolved)
 
 
-def _replacement_plan(project, ids):
-    plan, before = _plan(project, ids, True, replacement=True, direct_static=True)
+def _replacement_plan(project, ids, *, overwrite=False):
+    plan, before = _plan(project, ids, True, replacement=True, direct_static=True,
+                         overwrite=overwrite)
     root = Path(plan["root"])
     gallery = _safe_path(root, "images/gallery")
     if gallery.exists() and not gallery.is_dir():
@@ -153,7 +154,7 @@ def _replacement_plan(project, ids):
         if row["publication"] == "stage":
             # Never archive originals or edit their references/registry, even
             # after the user has manually updated every LaTeX reference.
-            if row["status"] == "ready" and row["destination_sha256"] is not None:
+            if row["status"] == "ready" and row["destination_sha256"] is not None and not overwrite:
                 stop(row, "manual staging does not overwrite differing existing destinations")
                 continue
             row["note"] = "manual publication; originals, LaTeX and registry retained"
@@ -167,7 +168,7 @@ def _replacement_plan(project, ids):
             continue
         # A renamed or new destination cannot overwrite an unrelated file.
         if (row["destination_sha256"] is not None and row["destination_sha256"] != row["output_sha256"]
-                and name != original and not archived):
+                and name != original and not archived and not overwrite):
             stop(row, "existing alternate destination differs; review ownership manually", "invalid")
             continue
         if original and not archived and name == original and len(groups[original]) > 1:
@@ -217,24 +218,33 @@ def _replacement_plan(project, ids):
             changes[row["figure_id"]] = (archive, row["destination"])
             row["archive"] = archive
             row["status"] = "ready"
-            row["action"] = "replace" if row["destination"] == original else (
-                "create" if row["destination_sha256"] is None else "retain")
+            row["action"] = ("create" if row["destination_sha256"] is None else
+                             "retain" if row["destination"] != original
+                             and row["destination_sha256"] == row["output_sha256"] else "replace")
             row.pop("reason", None)
     tex_changes, tex_edits = _tex_edits(root, before, mapping)
     registry_changes, registry_edit = _registry_edit(project, changes)
     plan.update(schema_version=3, mode="replace-originals", archives=archives,
                 tex_changes=tex_changes, registry_changes=registry_changes,
                 counts=dict(sorted(Counter(r["status"] for r in plan["items"]).items())))
+    if overwrite:
+        plan["overwrite"] = True
     return plan, before, mapping, tex_edits, registry_edit
 
 
-def publish_replacements(project, *, ids=None, reviewed_plan=None, apply=False, allow_unresolved=False):
+def publish_replacements(project, *, ids=None, reviewed_plan=None, apply=False, allow_unresolved=False,
+                         overwrite=False):
     """Plan or apply one reviewed, rollback-capable local publication."""
     if apply:
         if not isinstance(reviewed_plan, dict) or reviewed_plan.get("mode") != "replace-originals":
             raise ValueError("Reviewed replacement publish plan required")
+        if overwrite:
+            raise ValueError("Select overwrite during planning, not applying")
         ids = reviewed_plan["figure_ids"]
-    plan, before, mapping, edits, registry_edit = _replacement_plan(project, ids)
+        overwrite = reviewed_plan.get("overwrite", False)
+        if not isinstance(overwrite, bool):
+            raise ValueError("Invalid reviewed overwrite option")
+    plan, before, mapping, edits, registry_edit = _replacement_plan(project, ids, overwrite=overwrite)
     if not apply:
         return plan
     if plan != reviewed_plan:
@@ -306,14 +316,25 @@ def publish_replacements(project, *, ids=None, reviewed_plan=None, apply=False, 
                 src = publication_source(row, after_archive=True)
                 if fingerprint(src) != row["output_sha256"]:
                     raise ValueError("Publish source changed: " + row["destination"])
-                if dst.is_file() and fingerprint(dst) == row["output_sha256"]:
+                # If the destination was itself archived, it must now be
+                # absent. Otherwise its bytes must still match the reviewed
+                # plan, including explicitly permitted alternate overwrites.
+                expected = (None if row.get("archive") and row["destination"] == row["original_image"]
+                            else row["destination_sha256"])
+                current = fingerprint(dst) if dst.is_file() else None
+                if current != expected or (dst.exists() and not dst.is_file()):
+                    raise ValueError("Publish destination changed: " + row["destination"])
+                if current == row["output_sha256"]:
                     continue
                 mkdir(dst.parent)
                 backup = None
-                if dst.exists():
+                if current is not None:
                     backup = backups / str(i)
                     shutil.copy2(dst, backup)
-                copy_atomic(src, dst, exclusive=row["publication"] == "stage" or row.get("source_kind") == "original")
+                    if fingerprint(backup) != expected:
+                        raise ValueError("Publish destination changed: " + row["destination"])
+                # New paths must not silently overwrite a concurrent creation.
+                copy_atomic(src, dst, exclusive=current is None)
                 copied.append((dst, backup))
                 if fingerprint(dst) != row["output_sha256"]:
                     raise ValueError("Published output checksum mismatch")

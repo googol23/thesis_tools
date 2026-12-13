@@ -43,6 +43,8 @@ def main():
     publish_mode = publication.add_mutually_exclusive_group()
     publish_mode.add_argument("--replace-originals", action="store_true", help="Archive ordinary originals and update literal TeX references; stage split/merge outputs")
     publish_mode.add_argument("--stage-new", action="store_true", help="Copy only verified outputs whose thesis destination does not yet exist; no TeX or registry edits")
+    publication.add_argument("--overwrite", action="store_true",
+                             help="With --replace-originals, allow overwriting existing verified output destinations; set during planning")
     publication.add_argument("--plan", help="Reviewed JSON publish plan")
     publication.add_argument("--apply", action="store_true")
     publication.add_argument("--allow-unresolved", action="store_true")
@@ -70,13 +72,16 @@ def main():
         parser.error(str(exc))
     if args.command == "publish":
         try:
-            if args.apply and (args.id or args.include_unreferenced or args.replace_originals or args.stage_new):
+            if args.apply and (args.id or args.include_unreferenced or args.replace_originals or args.stage_new or args.overwrite):
                 raise ValueError("Select publish options during planning, not applying")
+            if args.overwrite and not args.replace_originals:
+                raise ValueError("publish --overwrite requires --replace-originals")
             reviewed = json.loads(Path(args.plan).read_text(encoding="utf-8")) if args.plan else None
             if args.replace_originals or (args.apply and isinstance(reviewed, dict) and reviewed.get("mode") == "replace-originals"):
                 from .publish_replace import publish_replacements
                 result = publish_replacements(project, ids=args.id, reviewed_plan=reviewed,
-                                              apply=args.apply, allow_unresolved=args.allow_unresolved)
+                                              apply=args.apply, allow_unresolved=args.allow_unresolved,
+                                              overwrite=args.overwrite)
             else:
                 result = publish(project, ids=args.id, include_unreferenced=args.include_unreferenced,
                                  stage_new=args.stage_new, reviewed_plan=reviewed, apply=args.apply,

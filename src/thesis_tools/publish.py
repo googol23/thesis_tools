@@ -66,7 +66,7 @@ def _json_value(value):
     return json.loads(json.dumps(value, allow_nan=False))
 
 
-def _plan(project, ids, include_unreferenced, *, replacement=False, direct_static=False):
+def _plan(project, ids, include_unreferenced, *, replacement=False, direct_static=False, overwrite=False):
     root = Path(project["root"]).resolve()
     generated = Path(project["output"]).resolve()
     if generated == root or generated.is_relative_to(root) or root.is_relative_to(generated):
@@ -164,10 +164,10 @@ def _plan(project, ids, include_unreferenced, *, replacement=False, direct_stati
                            output_sha256=digest, destination_sha256=old_digest)
                 if old_digest == digest:
                     skip("unchanged", "destination already contains identical original bytes")
-                elif old_digest is not None:
+                elif old_digest is not None and not overwrite:
                     skip("invalid", "rename-only destination already exists with different bytes")
                 else:
-                    row.update(status="ready", action="create")
+                    row.update(status="ready", action="replace" if old_digest is not None else "create")
                 continue
             if not source.is_file():
                 skip("missing", "generated output missing")

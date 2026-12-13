@@ -83,8 +83,8 @@ the original's SHA-256, which is checked again on apply. The original
 is archived and copied unchanged to the new path, with the usual TeX
 and registry synchronization. A same-path copy is a no-op; an existing
 identical renamed destination can be retained while archiving the
-original. A differing existing destination is rejected, and an absent
-original must be corrected manually. The extension must remain the same.
+original. A differing existing destination is rejected unless --overwrite is
+selected during planning, and an absent original must be corrected manually. The extension must remain the same.
 Explicit resize or other processing fields still require the regular
 render-and-manifest workflow. Shared/staged originals remain protected.
 The standalone render command also continues to support byte-for-byte
@@ -119,14 +119,38 @@ publication: stage
 ```
 
 The plan's per-item publication field is replace or stage. Staging never
-overwrites an original or a differing existing destination; choose a
-new output name or resolve the conflict manually. Identical destinations
+overwrites a declared original. Differing existing destinations are
+rejected by default; --overwrite explicitly permits replacing existing
+output files, including staged split/merge outputs, without altering their
+originals. Identical destinations
 remain unchanged. Unconfigured definitions and their image paths are
 protected. Collisions and unresolved references require review. The
 publisher does not infer a merge from plot type or similar filenames;
 declare its originals or use publication: stage. Unreferenced ordinary
 one-to-one originals are archived too when their verified output changes.
 Old reviewed plans must be regenerated for the new plan schema.
+
+### Replace manually uploaded outputs
+
+If an intended output was already copied to the thesis manually, permit
+replacement explicitly when planning:
+
+```bash
+thesis-tools --config integration/project.yaml publish --replace-originals --overwrite > publish_plan.json
+jq '.overwrite, .counts, .archives, .tex_changes' publish_plan.json
+thesis-tools --config integration/project.yaml publish --plan publish_plan.json --apply
+```
+
+The option is stored in the reviewed plan; do not repeat it at apply.
+It permits differing existing alternate destinations, including rename-only
+static images and staged split/merge outputs. Identical destinations are
+not recopied. Other figures' original/output paths, gallery destinations,
+shared originals, stale outputs and unsafe paths remain protected.
+The original of an ordinary replacement is still archived; the overwritten
+alternate destination is backed up for rollback only, not permanently
+archived. Keep a Git backup if its previous contents matter.
+The copy-only publish and stage-new modes retain their existing behavior;
+--overwrite requires --replace-originals.
 
 The apply phase rechecks the reviewed plan and all artifact fingerprints,
 archives originals without overwriting, edits files atomically, and

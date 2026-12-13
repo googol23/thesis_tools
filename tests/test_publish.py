@@ -492,3 +492,104 @@ def test_rename_only_rollback(tmp_path, monkeypatch):
     assert not (p["root"] / "images/gallery").exists()
     assert p["figures_path"].read_bytes() == before
     assert (p["root"] / "main.tex").read_text() == r"\includegraphics{images/a.png}" + "\n"
+
+
+@pytest.mark.parametrize("kind", ["line", "picture", "diagram"])
+@pytest.mark.parametrize("stage", [False, True])
+def test_publish_overwrite_existing_alternate(tmp_path, kind, stage):
+    from thesis_tools.publish_replace import publish_replacements
+    p = replacement_fixture(tmp_path)
+    root = p["root"]
+    a = p["figures"]["a"]
+    if kind != "line":
+        a = {"type": kind, "original_image": "images/a.png"}
+        p["figures"]["a"] = a
+    a["output"] = "images/alternate.png"
+    if stage:
+        a["publication"] = "stage"
+    save_registry(p)
+    if kind == "line":
+        rendered(p, a)
+    dst = root / a["output"]
+    dst.write_bytes(b"manually uploaded")
+    tex = root / "main.tex"
+    tex.write_text(r"\includegraphics{images/alternate.png}" + "\n")
+    before = tex.read_bytes()
+    assert publish_replacements(p)["counts"] != {"ready": 1}
+    plan = publish_replacements(p, overwrite=True)
+    assert plan["overwrite"] is True
+    assert plan["counts"] == {"ready": 1}
+    assert plan["items"][0]["action"] == "replace"
+    assert len(plan["archives"]) == (0 if stage else 1)
+    assert dst.read_bytes() == b"manually uploaded"
+    result = publish_replacements(p, reviewed_plan=plan, apply=True)
+    assert result["published_count"] == 1
+    assert dst.read_bytes() == (b"new" if kind == "line" else b"old")
+    assert tex.read_bytes() == before
+    if stage:
+        assert (root / "images/a.png").read_bytes() == b"old"
+        assert not plan["registry_changes"]
+    else:
+        assert not (root / "images/a.png").exists()
+        assert (root / "images/gallery/a.png").read_bytes() == b"old"
+
+
+def test_overwrite_does_not_override_other_figure_ownership(tmp_path):
+    from thesis_tools.publish_replace import publish_replacements
+    p = replacement_fixture(tmp_path)
+    a = p["figures"]["a"]
+    a["output"] = "images/protected.png"
+    p["figures"]["protected"] = {"type": "unclassified", "original_image": a["output"]}
+    (p["root"] / a["output"]).write_bytes(b"protected")
+    save_registry(p)
+    rendered(p, a)
+    plan = publish_replacements(p, overwrite=True)
+    assert plan["counts"] == {"invalid": 1, "skipped": 1}
+    assert not plan["archives"]
+
+
+def test_overwrite_does_not_override_stale_artifact(tmp_path):
+    from thesis_tools.publish_replace import publish_replacements
+    p = replacement_fixture(tmp_path)
+    (p["output"] / "images/a.png").write_bytes(b"tampered")
+    assert publish_replacements(p, overwrite=True)["counts"] == {"stale": 1}
+
+
+def test_overwrite_plan_rejects_changed_destination(tmp_path):
+    from thesis_tools.publish_replace import publish_replacements
+    p = replacement_fixture(tmp_path)
+    a = p["figures"]["a"]
+    a["output"] = "images/alternate.png"
+    save_registry(p)
+    rendered(p, a)
+    dst = p["root"] / a["output"]
+    dst.write_bytes(b"manual")
+    plan = publish_replacements(p, overwrite=True)
+    dst.write_bytes(b"changed")
+    with pytest.raises(ValueError, match="stale"):
+        publish_replacements(p, reviewed_plan=plan, apply=True)
+    assert dst.read_bytes() == b"changed"
+    assert (p["root"] / "images/a.png").read_bytes() == b"old"
+
+
+def test_overwrite_rollback_restores_both_original_and_destination(tmp_path, monkeypatch):
+    from thesis_tools import publish_replace as module
+    p = replacement_fixture(tmp_path)
+    a = p["figures"]["a"]
+    a["output"] = "images/alternate.png"
+    save_registry(p)
+    rendered(p, a)
+    dst = p["root"] / a["output"]
+    dst.write_bytes(b"manual")
+    plan = module.publish_replacements(p, overwrite=True)
+    scan = module._scan
+    def fail(project):
+        if dst.read_bytes() == b"new":
+            raise ValueError("simulated failure")
+        return scan(project)
+    monkeypatch.setattr(module, "_scan", fail)
+    with pytest.raises(ValueError, match="simulated"):
+        module.publish_replacements(p, reviewed_plan=plan, apply=True)
+    assert dst.read_bytes() == b"manual"
+    assert (p["root"] / "images/a.png").read_bytes() == b"old"
+    assert not (p["root"] / "images/gallery").exists()
