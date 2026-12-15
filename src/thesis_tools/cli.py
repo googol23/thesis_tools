@@ -155,7 +155,12 @@ def main():
         figures = {args.id: figures[args.id]}
     failed = False
     for name, figure in figures.items():
-        status = classify(figure, project)
+        try:
+            status = classify(figure, project, raise_invalid=True)
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            print(f"{name}: invalid-config: {exc}")
+            failed = True
+            continue
         if status == "static":
             continue
         if status != "configured":

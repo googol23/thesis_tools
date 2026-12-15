@@ -49,3 +49,30 @@ def test_split_image_reconciliation(tmp_path):
     assert entry["status"] == "mixed"
     assert entry["recovery_candidate"]
     assert len(result["configured_without_image"]) == 2
+
+
+def test_invalid_config_diagnostic_reaches_multipanel_cli(tmp_path, monkeypatch, capsys):
+    import pytest
+    import sys
+    from thesis_tools.registry import classify
+    from thesis_tools import cli
+
+    figure = {"type": "multipanel", "output": "stack.png",
+              "layout": {"nrows": 1, "ncols": 1},
+              "panel_defaults": {"type": "errorbar"},
+              "panels": [{"id": "T4", "datasets": [{"id": "n_side",
+                          "source": {"file": "a.csv"}}]}]}
+    (tmp_path / "a.csv").write_text("x,y\n1,2\n")
+    project = {"output": tmp_path / "out", "data": tmp_path,
+               "style": {"plot_types": {"errorbar": {"image_annotations": {}}}},
+               "figures": {"stack": figure}}
+    assert classify(figure, project) == "invalid-config"
+    with pytest.raises(ValueError, match=r"Panel T4: n_side: image_annotations.*plot_types.errorbar"):
+        classify(figure, project, raise_invalid=True)
+    monkeypatch.setattr(cli, "load_project", lambda *a, **k: project)
+    monkeypatch.setattr(sys, "argv", ["thesis-tools", "render", "--id", "stack"])
+    assert cli.main() == 1
+    assert "stack: invalid-config: Panel T4: n_side: image_annotations" in capsys.readouterr().out
+    assert not project["output"].exists()
+    project["style"] = {"image_annotations": {}, "plot_types": {"errorbar": {"linewidth": 1.5}}}
+    assert classify(figure, project, raise_invalid=True) == "configured"

@@ -10,7 +10,13 @@ from .extractors import extractor_paths, input_kind
 from .dataset_config import DatasetConfig, PLOT_TYPES
 from .static_images import IMAGE_TYPES, image_paths
 
-def classify(figure, project):
+def classify(figure, project, *, raise_invalid=False):
+    """Classify without side effects; optionally expose configuration errors."""
+    def invalid(message):
+        if raise_invalid:
+            raise ValueError(message)
+        return "invalid-config"
+
     if figure is None:
         return "unconfigured"
     if figure.get("type") == "static":
@@ -21,6 +27,8 @@ def classify(figure, project):
         try:
             source, _ = image_paths(figure, project)
         except (KeyError, TypeError, ValueError):
+            if raise_invalid:
+                raise
             return "invalid-config"
         return "configured" if source.is_file() else "missing-data"
     if figure.get("type") == "python":
@@ -28,6 +36,8 @@ def classify(figure, project):
             script, inputs, deps = generator_paths(figure, project)
             safe_output(project["output"], figure["output"])
         except (KeyError, TypeError, ValueError):
+            if raise_invalid:
+                raise
             return "invalid-config"
         return "configured" if all(p.is_file() for p in [script, *inputs.values(), *deps]) else "missing-data"
     if figure.get("type") == "multipanel":
@@ -35,18 +45,25 @@ def classify(figure, project):
         try:
             _, _, panels = panel_definitions(figure, project.get("style", {}))
             safe_output(project["output"], figure["output"])
-            statuses = [classify({**definition, "output": figure["output"]},
-                                 {**project, "style": panel.style})
-                        for panel, definition in panels]
+            statuses = []
+            for panel, definition in panels:
+                try:
+                    statuses.append(classify({**definition, "output": figure["output"]},
+                                             {**project, "style": panel.style},
+                                             raise_invalid=raise_invalid))
+                except (KeyError, TypeError, ValueError, AttributeError) as exc:
+                    raise ValueError(f"Panel {panel.id}: {exc}") from exc
             return next((s for s in ("invalid-config", "missing-data", "extraction-required")
                          if s in statuses), "configured")
         except (KeyError, TypeError, ValueError, AttributeError):
+            if raise_invalid:
+                raise
             return "invalid-config"
     if figure.get("type") not in PLOT_TYPES:
-        return "invalid-config"
+        return invalid(f"Unsupported figure type: {figure.get('type')!r}")
     datasets = figure.get("datasets", [])
     if not isinstance(datasets, list):
-        return "invalid-config"
+        return invalid("datasets must be a list")
     if not datasets:
         return "extraction-required"
     for ds in datasets:
@@ -55,12 +72,14 @@ def classify(figure, project):
             source = cfg.source
             name = source.get("file")
             if not name or not isinstance(name, str):
-                return "invalid-config"
+                return invalid(f"Dataset {cfg.id or cfg.kind}: source.file must be a nonempty string")
             if source.get("format") == "python":
                 script, deps = extractor_paths(source, project)
                 if not all(p.is_file() for p in [script, *deps]):
                     return "missing-data"
         except (KeyError, TypeError, ValueError, AttributeError):
+            if raise_invalid:
+                raise
             return "invalid-config"
         path = project["data"] / name
         directory = source.get("format") == "python" and input_kind(source) == "directory"
@@ -69,6 +88,8 @@ def classify(figure, project):
     try:
         safe_output(project["output"], figure["output"])
     except (KeyError, TypeError, ValueError):
+        if raise_invalid:
+            raise
         return "invalid-config"
     return "configured"
 
