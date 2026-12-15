@@ -41,12 +41,23 @@ class DatasetConfig:
             raise ValueError("Dataset requires a source mapping")
         # Shared extraction parameters are independent of artist options.
         source = merge(figure.get("source_defaults", {}), source)
-        options = merge(style.get("plot_types", {}).get(kind, {}),
-                        figure.get("parameters", {}))
+        defaults = style.get("plot_types", {}).get(kind, {})
+        parameters = figure.get("parameters", {})
+        options = merge(defaults, parameters)
         local_style = dataset.get("style", {})
         if not isinstance(local_style, dict):
             raise ValueError("Dataset style must be a mapping")
         local_style = dict(local_style)
+        # These are configuration sections, never Matplotlib artist kwargs.
+        # Fail at the source rather than silently dropping a misplaced style.
+        for location, mapping in ((f"plot_types.{kind}", defaults),
+                                  ("parameters", parameters),
+                                  ("dataset.style", local_style)):
+            for key in ("image_annotations", "overlay_styles"):
+                if key in mapping:
+                    raise ValueError(f"{dataset.get('id', kind)}: {key} is not an artist option in "
+                                     f"{location}; place it at the root of style.yaml "
+                                     "or under figure.style")
         # Keep semantic controls separate from Matplotlib artist kwargs.
         role = local_style.pop("color_role", dataset.get("color_role"))
         options = merge(options, local_style)

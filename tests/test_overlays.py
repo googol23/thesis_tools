@@ -376,3 +376,19 @@ def test_text_overlay_direct_plot_apis():
     panel = PanelConfig("a", overlays=[_text_spec()])
     with draw_multipanel(FigureConfig(1, 1), [(panel, data)], style=style) as (_, axes):
         assert axes["a"].texts[0].get_fontsize() == 14
+
+
+def test_mixed_reference_and_text_overlays_inherit_global_size():
+    fig, ax = plt.subplots()
+    try:
+        artists = draw_overlays(ax, [
+            {"type": "vline", "x": 1, "style": {"color": "black"}},
+            _text_spec(),
+            {"type": "hline", "y": 2},
+            _text_spec(9),
+            _text_spec(),
+        ], style={"image_annotations": {"dpi": 100},
+                  "overlay_styles": {"text": {"fontsize": 14}}})
+        assert [artists[i].get_fontsize() for i in (1, 3, 4)] == [14, 9, 14]
+    finally:
+        plt.close(fig)

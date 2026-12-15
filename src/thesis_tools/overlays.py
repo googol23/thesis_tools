@@ -84,8 +84,8 @@ def validate_overlays(overlays, *, style=None):
             continue
         if set(item) - (FIELDS[kind] | {"type", "style", "label"}):
             raise ValueError(f"Unknown fields for {kind} overlay")
-        style = item.get("style", {})
-        if not isinstance(style, dict) or set(style) - {
+        local_style = item.get("style", {})
+        if not isinstance(local_style, dict) or set(local_style) - {
             "color", "linestyle", "linewidth", "alpha", "zorder", "marker", "markersize"
         }:
             raise ValueError("Invalid overlay style keys")
@@ -93,7 +93,7 @@ def validate_overlays(overlays, *, style=None):
         if label is not None and not isinstance(label, str):
             raise ValueError("Overlay label must be a string")
         options = {"color": "black", "linestyle": "--", "linewidth": 1.5,
-                   "zorder": 2, **style, "label": label or "_nolegend_"}
+                   "zorder": 2, **local_style, "label": label or "_nolegend_"}
         # Validate artist properties before rendering.
         Line2D([], [], **options)
         geometry = {}

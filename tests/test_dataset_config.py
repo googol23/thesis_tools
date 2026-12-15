@@ -64,3 +64,29 @@ def test_label_template_is_opt_in():
     assert cfg.resolve_label({"enc90": 859.2}).label == "ENC=859 e"
     with pytest.raises(ValueError, match="missing label metadata"):
         cfg.resolve_label({})
+
+
+def test_annotation_styles_are_not_artist_options():
+    import pytest
+    for kind in ("line", "errorbar"):
+        for key in ("image_annotations", "overlay_styles"):
+            for location in ("plot_types", "parameters", "dataset.style"):
+                figure = {"type": kind}
+                dataset = {"id": "test", "source": {}}
+                style = {}
+                if location == "plot_types":
+                    style["plot_types"] = {kind: {key: {}}}
+                elif location == "parameters":
+                    figure["parameters"] = {key: {}}
+                else:
+                    dataset["style"] = {key: {}}
+                with pytest.raises(ValueError, match=key + " is not an artist option"):
+                    DatasetConfig.from_mapping(dataset, figure, style)
+
+
+def test_global_annotation_styles_do_not_leak():
+    style = {"image_annotations": {"dpi": 100},
+             "overlay_styles": {"text": {"fontsize": 13}},
+             "plot_types": {"errorbar": {"linewidth": 2}}}
+    cfg = DatasetConfig.from_arrays("errorbar", global_style=style)
+    assert cfg.artist_options() == {"linewidth": 2}
