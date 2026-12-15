@@ -92,7 +92,25 @@ overlays:
       fontsize: 12
 ```
 
-Text inherits the current font settings unless explicitly overridden.
+Text inherits the current font family and weight unless explicitly overridden.
+The font size is independent of rcParams.font.size and defaults to 12 points.
+Set the shared default in style.yaml:
+
+```yaml
+overlay_styles:
+  text:
+    fontsize: 12
+```
+
+A positive finite numeric size is required for this default. To override
+all text overlays in one figure, use the same mapping under its style.
+Multipanel and generator profiles can supply their own defaults; explicit
+figure style and then panel style take precedence. An individual overlay's
+style.fontsize wins over all these defaults. Remove local fontsize fields
+to inherit the shared value. Font sizes are in physical points, not data
+units or pixels. Rescaling exported figures in LaTeX can still change
+their apparent size on the page. Image annotation styles are unaffected.
+
 It defaults to black, zorder 3 and centered horizontal, vertical and
 multiline alignment. Style supports color, alpha, zorder, fontsize,
 fontweight, fontstyle, fontfamily, horizontalalignment (ha),
@@ -108,4 +126,5 @@ to the axes, does not alter limits or consume palette colors, and
 works with standard plots, custom generator overlays, and multipanel
 panels (including inherited panel_defaults.overlays). Configuration is
 recorded in render provenance. For direct Python, pass the same
-overlay mapping to draw_figure or draw_overlays.
+overlay mapping to draw_figure or draw_overlays. Both accept the shared
+style mapping through the style keyword.

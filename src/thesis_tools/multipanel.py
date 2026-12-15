@@ -204,8 +204,8 @@ def panel_definitions(figure, global_style):
             raise ValueError("Panel requires a nonempty datasets list")
         # Only per-panel artist defaults and axis/legend cosmetics are local.
         local = effective.get("style", {})
-        if not isinstance(local, dict) or set(local) - {"plot_types", "palette", "axes", "legend"}:
-            raise ValueError("Panel style supports plot_types, palette, axes and legend")
+        if not isinstance(local, dict) or set(local) - {"plot_types", "palette", "axes", "legend", "overlay_styles"}:
+            raise ValueError("Panel style supports plot_types, palette, axes, legend and overlay_styles")
         panel_style = merge(style, local)
         axes = merge(panel_style.get("axes", {}), effective.get("axes", {}))
         title = effective.get("title")
@@ -219,7 +219,7 @@ def panel_definitions(figure, global_style):
                             overlays=effective.get("overlays", []),
                             shared_histogram_bins=effective.get("shared_histogram_bins", False),
                             style=panel_style, title=title, label=raw.get("label"))
-        validate_overlays(panel.overlays)
+        validate_overlays(panel.overlays, style=panel_style)
         result.append((panel, effective))
     grid_positions(config, [p for p, _ in result])
     return config, style, result
@@ -276,7 +276,8 @@ def draw_multipanel_prepared(config, panels, *, style=None):
                     axes.update(settings.get((a, key), {}))
                 draw_prepared(fig, ax, pairs, axes=axes, overlays=p.overlays,
                               legend={k: v for k, v in p.legend.items() if k != "show"},
-                              show_legend=mode in ("panel", "individual") and p.legend.get("show", True))
+                              show_legend=mode in ("panel", "individual") and p.legend.get("show", True),
+                              style=merge(style, p.style))
                 if p.title is not None:
                     ax.set_title(p.title, **style.get("panel_title", {}))
                 if p.label is not None:

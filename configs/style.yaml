@@ -8,6 +8,10 @@ rcParams:
   legend.frameon: false
   xtick.direction: in
   ytick.direction: in
+# Absolute point size for plot text overlays (not image annotations).
+overlay_styles:
+  text:
+    fontsize: 12
 figure:
   figsize: [6.4, 4.0]
   dpi: 150

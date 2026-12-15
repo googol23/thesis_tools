@@ -83,14 +83,15 @@ def figure_context(style):
             plt.close(fig)
 
 
-def draw_prepared(fig, ax, datasets, *, axes=None, overlays=None, legend=None, show_legend=True):
+def draw_prepared(fig, ax, datasets, *, axes=None, overlays=None, legend=None, show_legend=True,
+                  style=None):
     """Draw resolved datasets onto caller-owned axes and finalize decorations."""
     axes = dataset_axes(datasets, axes or {})
     overlays = [] if overlays is None else overlays
-    validate_overlays(overlays)
+    validate_overlays(overlays, style=style)
     artists = [draw_dataset(fig, ax, data, cfg) for cfg, data in datasets]
     configure_axes(ax, axes)
-    draw_overlays(ax, overlays)
+    draw_overlays(ax, overlays, style=style)
     if show_legend and ax.get_legend() is None and ax.get_legend_handles_labels()[0]:
         ax.legend(**(legend or {}))
     return artists
@@ -117,6 +118,6 @@ def draw_figure(datasets, *, style=None, axes=None, legend=None, overlays=None,
                 for (cfg, data), field in zip(loaded, fields)]
     with figure_context(style) as (fig, ax):
         draw_prepared(fig, ax, resolved, axes=axes, overlays=overlays,
-                      legend=merge(style.get("legend", {}), legend or {}))
+                      legend=merge(style.get("legend", {}), legend or {}), style=style)
         autosize_figure(fig, ax, style)
         yield fig, ax

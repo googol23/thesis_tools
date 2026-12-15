@@ -297,3 +297,82 @@ def test_text_overlay_render_and_provenance(tmp_path, monkeypatch, multipanel):
     record = json.loads(output.with_name(output.name + ".json").read_text())
     config = record["figure"]["panel_defaults"] if multipanel else record["figure"]
     assert config["overlays"] == [spec]
+
+
+def _text_spec(size=None):
+    spec = {"type": "text", "text": "Reference", "x": 1.5, "y": 2.5}
+    if size is not None:
+        spec["style"] = {"fontsize": size}
+    return spec
+
+
+def test_text_overlay_absolute_default_and_override():
+    import matplotlib
+    style = {"overlay_styles": {"text": {"fontsize": 13}}}
+    with matplotlib.rc_context({"font.size": 24}):
+        fig, ax = plt.subplots()
+        try:
+            assert draw_overlays(ax, [_text_spec()])[0].get_fontsize() == 12
+            artists = draw_overlays(ax, [_text_spec(), _text_spec(9)], style=style)
+            assert [a.get_fontsize() for a in artists] == [13, 9]
+            assert style == {"overlay_styles": {"text": {"fontsize": 13}}}
+        finally:
+            plt.close(fig)
+
+
+@pytest.mark.parametrize("value", [0, -1, True, float("nan"), float("inf"), "large", None])
+def test_bad_default_text_size(value):
+    with pytest.raises(ValueError, match="fontsize"):
+        validate_overlays([_text_spec()], style={"overlay_styles": {"text": {"fontsize": value}}})
+
+
+@pytest.mark.parametrize("mode", ["line", "multipanel", "python"])
+def test_text_overlay_yaml_default_precedence(tmp_path, monkeypatch, mode):
+    from matplotlib.figure import Figure
+    (tmp_path / "xy.csv").write_text("x,y\n1,2\n2,3\n")
+    project = {"data": tmp_path, "output": tmp_path / "out",
+               "style": {"rcParams": {"font.size": 22},
+                         "overlay_styles": {"text": {"fontsize": 14}}}}
+    ds = {"label": "Data", "source": {"file": "xy.csv",
+          "format": "csv", "columns": {"x": "x", "y": "y"}}}
+    figure = {"type": mode, "output": "text.png", "overlays": [_text_spec(), _text_spec(8)]}
+    if mode == "line":
+        figure["datasets"] = [ds]
+        expected = [[14, 8]]
+    elif mode == "multipanel":
+        figure.update(layout={"nrows": 2, "ncols": 1},
+                      panel_defaults={"type": "line", "datasets": [ds]},
+                      panels=[{"id": "a"}, {"id": "b", "style": {
+                          "overlay_styles": {"text": {"fontsize": 16}}}}])
+        project["style"]["multipanel"] = {"overlay_styles": {"text": {"fontsize": 15}}}
+        expected = [[15, 8], [16, 8]]
+    else:
+        scripts = tmp_path / "generators"
+        scripts.mkdir()
+        (scripts / "plot.py").write_text("def generate(fig, ax, *, inputs, parameters, style):\n    ax.plot([1, 2], [2, 3])\n")
+        project.update(generators=scripts, trust_generators=True)
+        project["style"]["generators"] = {"test": {"overlay_styles": {"text": {"fontsize": 17}}}}
+        figure["generator"] = {"script": "plot.py", "style_profile": "test"}
+        expected = [[17, 8]]
+    original = Figure.savefig
+    def inspect(fig, *args, **kwargs):
+        assert [[a.get_fontsize() for a in ax.texts] for ax in fig.axes] == expected
+        return original(fig, *args, **kwargs)
+    monkeypatch.setattr(Figure, "savefig", inspect)
+    render(figure, project)
+    figure["style"] = {"overlay_styles": {"text": {"fontsize": 11}}}
+    expected = [[11, 8], [16, 8]] if mode == "multipanel" else [[11, 8]]
+    render(figure, project, overwrite=True)
+
+
+def test_text_overlay_direct_plot_apis():
+    from thesis_tools.plot_api import draw_figure
+    from thesis_tools.multipanel import draw_multipanel, FigureConfig, PanelConfig
+    from thesis_tools.dataset_config import DatasetConfig
+    style = {"overlay_styles": {"text": {"fontsize": 14}}}
+    data = [(DatasetConfig.from_arrays("line"), {"x": [1, 2], "y": [2, 3]})]
+    with draw_figure(data, style=style, overlays=[_text_spec()]) as (_, ax):
+        assert ax.texts[0].get_fontsize() == 14
+    panel = PanelConfig("a", overlays=[_text_spec()])
+    with draw_multipanel(FigureConfig(1, 1), [(panel, data)], style=style) as (_, axes):
+        assert axes["a"].texts[0].get_fontsize() == 14

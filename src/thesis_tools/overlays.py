@@ -20,7 +20,21 @@ def _number(value, name):
     return float(value)
 
 
-def _validate_text(item):
+def _text_fontsize(style):
+    """Absolute point size, independent of the current Matplotlib rc context."""
+    defaults = (style or {}).get("overlay_styles", {})
+    if not isinstance(defaults, dict) or set(defaults) - {"text"}:
+        raise ValueError("overlay_styles must be a mapping with optional text defaults")
+    text = defaults.get("text", {})
+    if not isinstance(text, dict) or set(text) - {"fontsize"}:
+        raise ValueError("overlay_styles.text supports fontsize")
+    size = _number(text.get("fontsize", 12), "default text fontsize")
+    if size <= 0:
+        raise ValueError("Overlay default text fontsize must be positive")
+    return size
+
+
+def _validate_text(item, fontsize):
     """Validate an axes text annotation separately from line artist styles."""
     if set(item) - (FIELDS["text"] | {"type", "style"}):
         raise ValueError("Unknown fields for text overlay")
@@ -42,7 +56,7 @@ def _validate_text(item):
             style[full] = style.pop(short)
     if "bbox" in style and style["bbox"] is not None and not isinstance(style["bbox"], dict):
         raise ValueError("Text overlay bbox must be a mapping or null")
-    options = {"color": "black", "zorder": 3,
+    options = {"color": "black", "zorder": 3, "fontsize": fontsize,
                "horizontalalignment": "center", "verticalalignment": "center",
                "multialignment": "center", **style,
                "rotation": rotation, "rotation_mode": "anchor",
@@ -55,7 +69,7 @@ def _validate_text(item):
     return "text", geometry, options
 
 
-def validate_overlays(overlays):
+def validate_overlays(overlays, *, style=None):
     if not isinstance(overlays, list):
         raise ValueError("overlays must be a list")
     result = []
@@ -66,7 +80,7 @@ def validate_overlays(overlays):
         if not isinstance(kind, str) or kind not in FIELDS:
             raise ValueError(f"Unsupported overlay type: {kind}")
         if kind == "text":
-            result.append(_validate_text(item))
+            result.append(_validate_text(item, _text_fontsize(style)))
             continue
         if set(item) - (FIELDS[kind] | {"type", "style", "label"}):
             raise ValueError(f"Unknown fields for {kind} overlay")
@@ -102,9 +116,9 @@ def validate_overlays(overlays):
     return result
 
 
-def draw_overlays(ax, overlays):
+def draw_overlays(ax, overlays, *, style=None):
     """Add artists without altering data limits or consuming cycle colors."""
-    specs = validate_overlays(overlays)
+    specs = validate_overlays(overlays, style=style)
     if any(kind == "line" for kind, _, _ in specs) and (
             ax.get_xscale() != "linear" or ax.get_yscale() != "linear"):
         raise ValueError("Slope/intercept overlays require linear axes")

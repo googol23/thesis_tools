@@ -88,7 +88,9 @@ def render(figure, project, *, overwrite=False, dry_run=False):
     if kind != "python" and not datasets:
         raise ValueError("At least one dataset is required")
     overlays = figure.get("overlays", [])
-    validate_overlays(overlays)
+    # Generator profiles may override shared defaults; figure style wins.
+    overlay_style = merge(merge(project["style"], profile), figure.get("style", {}))
+    validate_overlays(overlays, style=overlay_style)
     configs = [DatasetConfig.from_mapping(ds, figure, style) for ds in datasets]
     context = ExtractionContext()
     loaded = []
@@ -113,13 +115,14 @@ def render(figure, project, *, overwrite=False, dry_run=False):
         if kind == "python":
             configure_axes(ax, merge(merge(style.get("axes", {}), profile.get("axes", {})), figure.get("axes", {})))
             draw_generator(fig, ax, figure, project, style)
-            draw_overlays(ax, overlays)
+            draw_overlays(ax, overlays, style=overlay_style)
             if ax.get_legend() is None and ax.get_legend_handles_labels()[0]:
                 legend = merge(style.get("legend", {}), profile.get("legend", {}))
                 ax.legend(**merge(legend, figure.get("legend", {})))
         else:
             draw_prepared(fig, ax, loaded, axes=figure.get("axes", {}), overlays=overlays,
-                          legend=merge(style.get("legend", {}), figure.get("legend", {})))
+                          legend=merge(style.get("legend", {}), figure.get("legend", {})),
+                          style=overlay_style)
             autosize_figure(fig, ax, style)
         if not dry_run:
             output.parent.mkdir(parents=True, exist_ok=True)
